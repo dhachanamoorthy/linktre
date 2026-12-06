@@ -1,0 +1,112 @@
+# Deploying the API to Google Cloud Run
+
+Cloud Run runs the container from the `Dockerfile`, wakes from idle in 1–3 seconds, and has a free
+monthly quota (check the current numbers on the [pricing page](https://cloud.google.com/run/pricing)).
+It needs a billing account, so set a budget alert first (step 2).
+
+The API authenticates to Firebase with the Cloud Run service's own identity: set `PROJECT_ID` and
+**leave `PROJECT_CLIENT_EMAIL` and `PROJECT_KEY` unset**. No key exists to leak. (`firebase.app.ts`
+falls back to Google's application default credentials when only `PROJECT_ID` is set.)
+
+Below, `PROJECT` is your Firebase project id and `REGION` is a Cloud Run region close to your
+Firestore location (for example `asia-south1`, `us-central1`, `europe-west1`).
+
+## 1. One-time setup
+
+```bash
+brew install --cask google-cloud-sdk        # or see cloud.google.com/sdk
+gcloud auth login
+gcloud config set project PROJECT
+```
+
+Upgrade the Firebase project to the **Blaze** (pay-as-you-go) plan in the Firebase console, then:
+
+```bash
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com
+```
+
+## 2. Budget alert (do this before deploying)
+
+Google Cloud console → Billing → Budgets & alerts → Create budget → for example $1 per month, alert
+at 50%, 90% and 100%. A budget alert does not stop spending; it emails you.
+
+## 3. Give the service an identity with the right access
+
+```bash
+gcloud iam service-accounts create linkpost-api --display-name "Linkpost API"
+SA=linkpost-api@PROJECT.iam.gserviceaccount.com
+
+# Read and write Firestore
+gcloud projects add-iam-policy-binding PROJECT --member "serviceAccount:$SA" --role roles/datastore.user
+# Verify ID tokens, including the revocation check (verifyIdToken(token, true))
+gcloud projects add-iam-policy-binding PROJECT --member "serviceAccount:$SA" --role roles/firebaseauth.viewer
+```
+
+## 4. Deploy
+
+From the `linktre` repo (builds the `Dockerfile` in the cloud, no local Docker needed):
+
+```bash
+gcloud run deploy linkpost-api \
+  --source . \
+  --region REGION \
+  --service-account linkpost-api@PROJECT.iam.gserviceaccount.com \
+  --allow-unauthenticated \
+  --max-instances 3 \
+  --set-env-vars "PROJECT_ID=PROJECT,CORS_ORIGINS=https://<dashboard-origin>,https://<public-site-origin>"
+```
+
+Notes:
+- `--allow-unauthenticated` is required: the dashboard and public site call the API from browsers.
+  The API checks Firebase tokens itself.
+- `--max-instances 3` caps cost, and keeps the in-memory rate limiter meaningful (it is per instance).
+- A comma inside `--set-env-vars` separates variables, so for several origins use a different
+  delimiter: `--set-env-vars "^@^PROJECT_ID=PROJECT@CORS_ORIGINS=https://a.app,https://b.app"`.
+- The command prints the service URL (`https://linkpost-api-<hash>-<region>.a.run.app`).
+
+Check it:
+
+```bash
+curl https://<service-url>/health
+curl https://<service-url>/public/trees/nobody     # 404 TREE_NOT_FOUND
+curl https://<service-url>/trees                   # 401 TOKEN_MISSING
+```
+
+## 5. Point the frontends at it
+
+- Netlify (dashboard): `VITE_API_URL=https://<service-url>`, then redeploy.
+- Vercel (public site): `NEXT_PUBLIC_API_URL=https://<service-url>`, then redeploy.
+
+## 6. Optional: remove the wake-up delay
+
+```bash
+gcloud run services update linkpost-api --region REGION --min-instances 1
+```
+
+One always-warm instance costs a few dollars a month (idle instances are billed at a lower rate).
+Worth it before you promote the site: the public page calls the API for every page it renders.
+
+## Updating
+
+Run the same `gcloud run deploy ... --source .` again, or connect the GitHub repo in the Cloud Run
+console (Set up continuous deployment) to deploy on every push to `master`. Environment variables
+and the service account are kept between deploys; `--set-env-vars` only if you want to change them.
+
+## Rules, indexes and the user migration
+
+```bash
+npx firebase deploy --only firestore:rules,firestore:indexes,storage --project PROJECT
+
+# Local migration with your own Google login, no key file needed:
+gcloud auth application-default login
+PROJECT_ID=PROJECT npm run migrate:users -- --dry-run
+PROJECT_ID=PROJECT npm run migrate:users
+```
+
+## Troubleshooting
+
+- **`Missing Firebase credentials`** in the logs: `PROJECT_ID` is not set on the service.
+- **`PERMISSION_DENIED` from Firestore or token checks**: the service account misses a role from step 3.
+  Roles can take a minute to apply.
+- **CORS errors in the browser**: `CORS_ORIGINS` must list the exact origins (`https://`, no trailing slash).
+- **Logs**: `gcloud run services logs read linkpost-api --region REGION --limit 50`.

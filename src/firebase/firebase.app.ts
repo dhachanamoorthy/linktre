@@ -1,4 +1,4 @@
-import { App, cert, getApps, initializeApp } from 'firebase-admin/app';
+import { App, applicationDefault, cert, getApps, initializeApp } from 'firebase-admin/app';
 import { Firestore, getFirestore } from 'firebase-admin/firestore';
 
 /** True when the Firebase emulators are configured (local dev and e2e tests). */
@@ -7,9 +7,11 @@ export function usingEmulators(env: NodeJS.ProcessEnv = process.env): boolean {
 }
 
 /**
- * Initialises the Firebase Admin app once per process.
- * With emulators no credentials are needed; otherwise the service account comes from
- * PROJECT_ID / PROJECT_CLIENT_EMAIL / PROJECT_KEY.
+ * Initialises the Firebase Admin app once per process. Three ways to get credentials:
+ * - emulators (FIRESTORE_EMULATOR_HOST / FIREBASE_AUTH_EMULATOR_HOST): none needed;
+ * - a service-account key: PROJECT_ID + PROJECT_CLIENT_EMAIL + PROJECT_KEY (Render, Heroku, ...);
+ * - Google's built-in identity: only PROJECT_ID. On Cloud Run the service's own service
+ *   account is used, so no key exists to leak. Locally, `gcloud auth application-default login`.
  */
 export function initFirebaseApp(env: NodeJS.ProcessEnv = process.env): App {
   const existing = getApps()[0];
@@ -21,10 +23,14 @@ export function initFirebaseApp(env: NodeJS.ProcessEnv = process.env): App {
   }
 
   const { PROJECT_ID, PROJECT_CLIENT_EMAIL, PROJECT_KEY } = env;
+  if (PROJECT_ID && !PROJECT_CLIENT_EMAIL && !PROJECT_KEY) {
+    return initializeApp({ projectId: PROJECT_ID, credential: applicationDefault() });
+  }
   if (!PROJECT_ID || !PROJECT_CLIENT_EMAIL || !PROJECT_KEY) {
+    // Also catches a half-filled key (email without key, or the reverse): better to fail loudly.
     throw new Error(
-      'Missing Firebase credentials: set PROJECT_ID, PROJECT_CLIENT_EMAIL and PROJECT_KEY (see .env.example), ' +
-        'or set FIRESTORE_EMULATOR_HOST / FIREBASE_AUTH_EMULATOR_HOST to use the emulators.',
+      'Missing Firebase credentials: set PROJECT_ID alone (on Google Cloud), or PROJECT_ID, PROJECT_CLIENT_EMAIL ' +
+        'and PROJECT_KEY (see .env.example), or set FIRESTORE_EMULATOR_HOST / FIREBASE_AUTH_EMULATOR_HOST to use the emulators.',
     );
   }
   return initializeApp({
