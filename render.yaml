@@ -1,0 +1,30 @@
+# Render Blueprint for the LinkTre API: Render dashboard → New → Blueprint → this repo.
+# Values marked `sync: false` are asked for when the Blueprint is first created; they are
+# never stored in this file. Render sets PORT itself.
+services:
+  - type: web
+    name: linktre-api
+    runtime: node
+    plan: free # sleeps after 15 min idle; the next request takes ~30 s. `starter` stays awake.
+    region: singapore # keep it near the Firestore region
+    branch: master
+    # Dev dependencies (Nest CLI, TypeScript) are needed to build: don't set NODE_ENV=production.
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start:prod
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Firebase service account (Firebase console → Project settings → Service accounts → Generate new private key).
+      - key: PROJECT_ID
+        sync: false
+      - key: PROJECT_CLIENT_EMAIL
+        sync: false
+      # The JSON's private_key, pasted as is (with its \n sequences, or real newlines).
+      - key: PROJECT_KEY
+        sync: false
+      # Dashboard and public site origins, comma-separated, https://, no trailing slash.
+      # e.g. https://link-tre-dev.netlify.app,https://linktre-client.vercel.app
+      - key: CORS_ORIGINS
+        sync: false
