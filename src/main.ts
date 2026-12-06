@@ -20,7 +20,7 @@ async function bootstrap() {
   app.enableCors({ origin: corsOrigins(process.env.CORS_ORIGINS) });
 
   const config = new DocumentBuilder()
-    .setTitle('LinkTre API')
+    .setTitle('Linkpost API')
     .setDescription('Trees of links, public pages and analytics')
     .setVersion('2.0')
     .addBearerAuth({ type: 'http', scheme: 'bearer', bearerFormat: 'Firebase ID token' })

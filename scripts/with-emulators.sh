@@ -2,6 +2,8 @@
 # Runs a command with the Firebase emulators up, then stops them.
 #   scripts/with-emulators.sh <emulators> <command>
 #   scripts/with-emulators.sh auth,firestore "jest --config ./test/jest-e2e.json --runInBand"
+# Tests use firebase.test.json: other ports than `npm run emulators` (firebase.json), so a dev
+# emulator can keep running. emulators:exec exports the *_EMULATOR_HOST variables for those ports.
 # The emulators need Java 21+. If the default `java` is older, a newer JDK is taken from
 # JAVA_HOME or Homebrew (openjdk, openjdk@21+).
 set -euo pipefail
@@ -30,4 +32,4 @@ if [[ -z "$JAVA_BIN" || "$(java_major "$JAVA_BIN")" -lt 21 ]]; then
 fi
 
 cd "$ROOT"
-exec npx firebase emulators:exec --only "$ONLY" --project demo-linktre "$*"
+exec npx firebase emulators:exec --config firebase.test.json --only "$ONLY" --project demo-linktre "$*"

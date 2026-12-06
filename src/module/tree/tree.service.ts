@@ -28,9 +28,9 @@ export class TreeService {
    */
   async getOwned(uid: string, treeId: string): Promise<Tree> {
     const tree = await this.dao.findById(treeId);
-    if (!tree) throw new NotFoundException(coded('TREE_NOT_FOUND', 'Tree not found'));
+    if (!tree) throw new NotFoundException(coded('TREE_NOT_FOUND', 'Page not found'));
     if (tree.ownerUid !== uid) {
-      throw new ForbiddenException(coded('TREE_FORBIDDEN', 'You do not own this tree'));
+      throw new ForbiddenException(coded('TREE_FORBIDDEN', 'You do not own this page'));
     }
     return tree;
   }
@@ -43,7 +43,7 @@ export class TreeService {
     this.assertNotReserved(dto.name);
     if ((await this.dao.countByOwner(uid)) >= MAX_TREES_PER_USER) {
       throw new BadRequestException(
-        coded('TREE_LIMIT_REACHED', `You can have at most ${MAX_TREES_PER_USER} trees`),
+        coded('TREE_LIMIT_REACHED', `You can have at most ${MAX_TREES_PER_USER} pages`),
       );
     }
     return this.dao.create(uid, dto.name, dto.title || dto.name);
@@ -57,6 +57,7 @@ export class TreeService {
     if (dto.title !== undefined) patch.title = dto.title;
     if (dto.bio !== undefined) patch.bio = dto.bio;
     if (dto.avatarUrl !== undefined) patch.avatarUrl = dto.avatarUrl;
+    if (dto.hideFromSearch !== undefined) patch.hideFromSearch = dto.hideFromSearch;
     if (dto.socials) {
       // Drop keys that were cleared with "".
       patch.socials = Object.fromEntries(

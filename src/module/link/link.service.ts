@@ -37,7 +37,7 @@ export class LinkService {
     await this.dao.delete(treeId, linkId);
   }
 
-  /** `ids` must contain every link of the tree exactly once. Returns the reordered list. */
+  /** `ids` must contain every link of the page exactly once. Returns the reordered list. */
   async reorder(uid: string, treeId: string, ids: string[]): Promise<Link[]> {
     await this.trees.getOwned(uid, treeId);
     const current = await this.dao.list(treeId);
@@ -46,7 +46,7 @@ export class LinkService {
       ids.length === current.length && new Set(ids).size === ids.length && ids.every((id) => known.has(id));
     if (!complete) {
       throw new BadRequestException(
-        coded('LINK_ORDER_MISMATCH', 'ids must list every link of the tree exactly once'),
+        coded('LINK_ORDER_MISMATCH', 'ids must list every link of the page exactly once'),
       );
     }
     await this.dao.reorder(treeId, ids);

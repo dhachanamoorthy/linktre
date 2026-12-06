@@ -4,7 +4,7 @@ import { LinkDaoService } from '../link/link.dao.service';
 import { Link } from '../link/link.types';
 import { TreeDaoService } from '../tree/tree.dao.service';
 import { Tree } from '../tree/tree.types';
-import { PublicService } from './public.service';
+import { PublicService, SITEMAP_LIMIT } from './public.service';
 
 const tree: Tree = {
   id: 'tree1',
@@ -15,6 +15,7 @@ const tree: Tree = {
   avatarUrl: null,
   socials: { github: 'https://github.com/a' },
   theme: { preset: 'classic', buttonStyle: 'rounded', fontFamily: 'inter', accent: null, background: null },
+  hideFromSearch: false,
   views: 5,
   clicks: 3,
   linkCount: 3,
@@ -33,13 +34,17 @@ const link = (id: string, enabled: boolean, url = `https://${id}.example.com`): 
 });
 
 describe('PublicService', () => {
-  let trees: { findIdByName: jest.Mock; findById: jest.Mock };
+  let trees: { findIdByName: jest.Mock; findById: jest.Mock; listIndexable: jest.Mock };
   let links: { list: jest.Mock; findById: jest.Mock };
   let analytics: { recordView: jest.Mock; recordClick: jest.Mock };
   let service: PublicService;
 
   beforeEach(() => {
-    trees = { findIdByName: jest.fn().mockResolvedValue('tree1'), findById: jest.fn().mockResolvedValue(tree) };
+    trees = {
+      findIdByName: jest.fn().mockResolvedValue('tree1'),
+      findById: jest.fn().mockResolvedValue(tree),
+      listIndexable: jest.fn().mockResolvedValue([{ name: 'alice', updatedAt: null }]),
+    };
     links = {
       list: jest.fn().mockResolvedValue([link('a', true), link('b', false), link('c', true)]),
       findById: jest.fn().mockResolvedValue(link('a', true)),
@@ -50,6 +55,13 @@ describe('PublicService', () => {
       links as unknown as LinkDaoService,
       analytics as unknown as AnalyticsDaoService,
     );
+  });
+
+  describe('sitemap', () => {
+    it('wraps the indexable pages and caps the list at the sitemap limit', async () => {
+      await expect(service.sitemap()).resolves.toEqual({ pages: [{ name: 'alice', updatedAt: null }] });
+      expect(trees.listIndexable).toHaveBeenCalledWith(SITEMAP_LIMIT);
+    });
   });
 
   describe('getTree', () => {
@@ -64,6 +76,8 @@ describe('PublicService', () => {
         avatarUrl: null,
         socials: { github: 'https://github.com/a' },
         theme: tree.theme,
+        hideFromSearch: false,
+        updatedAt: null,
       });
       expect(res.links).toEqual([
         { id: 'a', title: 'a', url: 'https://a.example.com' },

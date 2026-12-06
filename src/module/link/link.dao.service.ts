@@ -63,10 +63,10 @@ export class LinkDaoService {
 
     await this.db.runTransaction(async (tx) => {
       const tree = await tx.get(treeRef);
-      if (!tree.exists) throw new NotFoundException(coded('TREE_NOT_FOUND', 'Tree not found'));
+      if (!tree.exists) throw new NotFoundException(coded('TREE_NOT_FOUND', 'Page not found'));
       if (((tree.data() as TreeDoc).linkCount ?? 0) >= MAX_LINKS_PER_TREE) {
         throw new BadRequestException(
-          coded('LINK_LIMIT_REACHED', `A tree can have at most ${MAX_LINKS_PER_TREE} links`),
+          coded('LINK_LIMIT_REACHED', `A page can have at most ${MAX_LINKS_PER_TREE} links`),
         );
       }
       const last = await tx.get(this.links(treeId).orderBy('position', 'desc').limit(1));

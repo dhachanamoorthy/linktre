@@ -1,6 +1,6 @@
-# LinkTre API
+# Linkpost API
 
-REST API for LinkTre: trees of links, public pages, click and view analytics. NestJS 11 + Firestore + Firebase Auth.
+REST API for Linkpost: trees of links, public pages, click and view analytics. NestJS 11 + Firestore + Firebase Auth.
 
 ```bash
 npm ci

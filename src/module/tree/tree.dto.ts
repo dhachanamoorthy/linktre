@@ -1,5 +1,6 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsHexColor,
   IsIn,
   IsOptional,
@@ -127,4 +128,9 @@ export class UpdateTreeDto {
   @ValidateNested()
   @Type(() => ThemeDto)
   theme?: ThemeDto;
+
+  /** true keeps the public page out of search engines and the sitemap. */
+  @IsOptional()
+  @IsBoolean()
+  hideFromSearch?: boolean;
 }

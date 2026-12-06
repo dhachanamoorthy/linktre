@@ -10,6 +10,8 @@ export interface TreeDoc {
   avatarUrl: string | null;
   socials: Socials;
   theme: Theme;
+  /** Owner opted out of search engines: no sitemap entry, `noindex` on the page. Missing = false. */
+  hideFromSearch?: boolean;
   views: number;
   clicks: number;
   linkCount: number;
@@ -33,6 +35,7 @@ export interface Tree {
   avatarUrl: string | null;
   socials: Socials;
   theme: Theme;
+  hideFromSearch: boolean;
   views: number;
   clicks: number;
   linkCount: number;
@@ -41,4 +44,10 @@ export interface Tree {
 }
 
 /** Fields an owner can change, after validation. */
-export type TreePatch = Partial<Pick<Tree, 'title' | 'bio' | 'avatarUrl' | 'socials' | 'theme'>>;
+export type TreePatch = Partial<Pick<Tree, 'title' | 'bio' | 'avatarUrl' | 'socials' | 'theme' | 'hideFromSearch'>>;
+
+/** One indexable public page, for the sitemap. */
+export interface SitemapEntry {
+  name: string;
+  updatedAt: string | null;
+}

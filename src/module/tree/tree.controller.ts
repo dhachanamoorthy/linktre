@@ -14,14 +14,14 @@ export class TreeController {
 
   @Get()
   @ApiOperation({ summary: "The caller's trees, newest first" })
-  @ResponseMessage('TREES_FETCHED', 'Trees fetched')
+  @ResponseMessage('TREES_FETCHED', 'Pages fetched')
   list(@CurrentUser() user: AuthUser) {
     return this.trees.listForOwner(user.uid);
   }
 
   @Post()
-  @ApiOperation({ summary: 'Create a tree with a unique public name' })
-  @ResponseMessage('TREE_CREATED', 'Tree created')
+  @ApiOperation({ summary: 'Create a page with a unique public name' })
+  @ResponseMessage('TREE_CREATED', 'Page created')
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateTreeDto) {
     return this.trees.create(user.uid, dto);
   }
@@ -37,21 +37,21 @@ export class TreeController {
   }
 
   @Get(':id')
-  @ResponseMessage('TREE_FETCHED', 'Tree fetched')
+  @ResponseMessage('TREE_FETCHED', 'Page fetched')
   get(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.trees.getOwned(user.uid, id);
   }
 
   @Patch(':id')
   @ApiOperation({ summary: 'Rename or change profile, socials and theme' })
-  @ResponseMessage('TREE_UPDATED', 'Tree updated')
+  @ResponseMessage('TREE_UPDATED', 'Page updated')
   update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: UpdateTreeDto) {
     return this.trees.update(user.uid, id, dto);
   }
 
   @Delete(':id')
   @ApiOperation({ summary: 'Delete a tree with its links and analytics' })
-  @ResponseMessage('TREE_DELETED', 'Tree deleted')
+  @ResponseMessage('TREE_DELETED', 'Page deleted')
   async delete(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     await this.trees.delete(user.uid, id);
     return { id };

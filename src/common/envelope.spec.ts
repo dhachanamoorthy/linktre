@@ -66,9 +66,9 @@ describe('AllExceptionsFilter', () => {
   }
 
   it('uses coded bodies', () => {
-    const { res, json } = run(new NotFoundException(coded('TREE_NOT_FOUND', 'Tree not found')));
+    const { res, json } = run(new NotFoundException(coded('TREE_NOT_FOUND', 'Page not found')));
     expect(res.status).toHaveBeenCalledWith(404);
-    expect(json).toHaveBeenCalledWith({ status: 404, code: 'TREE_NOT_FOUND', msg: 'Tree not found', data: null });
+    expect(json).toHaveBeenCalledWith({ status: 404, code: 'TREE_NOT_FOUND', msg: 'Page not found', data: null });
   });
 
   it('names plain HTTP errors after their status', () => {

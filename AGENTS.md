@@ -1,8 +1,8 @@
 # linktre — backend API
 
-NestJS 11 + TypeScript REST API for LinkTre, a "link in bio" app. Data in **Firestore**, sign-in with **Firebase Auth** ID tokens, both through the Firebase Admin SDK.
+NestJS 11 + TypeScript REST API for Linkpost, a "link in bio" app. Data in **Firestore**, sign-in with **Firebase Auth** ID tokens, both through the Firebase Admin SDK.
 
-## The LinkTre system
+## The Linkpost system
 
 Three git repositories, checked out side by side:
 
@@ -88,7 +88,7 @@ Before calling anything done, run `npm run check:all` (`scripts/check-all.sh`): 
 - Unit tests mock the DAO (`*.service.spec.ts`); the guard, envelope interceptor and error filter have their own specs in `common/`.
 - `test/app.e2e-spec.ts` runs the real app against the emulators, signing users up through the Auth emulator REST API. Add a case there for every new route, including the 401/403 path.
 - `test/jest-e2e.json` compiles the ESM-only `jose` package (used by firebase-admin) with ts-jest; keep that transform.
-- `scripts/with-emulators.sh <emulators> "<command>"` finds Java 21+ and runs the command inside `firebase emulators:exec`; both e2e suites use it.
+- `scripts/with-emulators.sh <emulators> "<command>"` finds Java 21+ and runs the command inside `firebase emulators:exec`; both e2e suites use it. Tests use `firebase.test.json` (Auth 9299, Firestore 8280, Storage 9399, no UI), so they run while `npm run emulators` (`firebase.json`: 9099, 8080, 9199, UI 4000) is up.
 - Browser tests for the whole stack (dashboard + public site + this API) are in `../linktre-app/e2e/`; see "Browser e2e tests" in `../linktre-app/AGENTS.md`. They start this API with `npm run build && node dist/main` on port 8100 and `RATE_LIMIT_DISABLED=true` (only for tests: it turns off the throttler). A route or response change usually needs a matching change there.
 
 ## Migrating auth users

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs every check for the three LinkTre repos (checked out side by side):
+# Runs every check for the three Linkpost repos (checked out side by side):
 # lint, typecheck, unit tests and build in each, then the API e2e tests and the
 # browser e2e tests (Playwright, in linktre-app). Needs Java 21+ for the emulators.
 #
