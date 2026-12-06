@@ -1,14 +1,11 @@
-import { Module } from "@nestjs/common";
-import { SequelizeModule } from "src/sequelize/sequelize.module";
-import { TreeController } from "./tree.controller";
-import { TreeDaoService } from "./tree.dao.service";
-import { treeProviders } from "./tree.provider";
-import { TreeService } from "./tree.service";
+import { Module } from '@nestjs/common';
+import { TreeController } from './tree.controller';
+import { TreeDaoService } from './tree.dao.service';
+import { TreeService } from './tree.service';
 
 @Module({
-    imports:[SequelizeModule],
-    controllers:[TreeController],
-    providers:[TreeService,TreeDaoService,...treeProviders]
+  controllers: [TreeController],
+  providers: [TreeService, TreeDaoService],
+  exports: [TreeService, TreeDaoService],
 })
-
-export class TreeModule{}
+export class TreeModule {}

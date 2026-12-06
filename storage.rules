@@ -1,0 +1,16 @@
+rules_version = '2';
+
+// The dashboard uploads profile pictures and tree avatars straight to Storage.
+// Files are publicly readable (they are shown on public pages); each user can
+// only write images under 2 MB into their own folder.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /profile_pic/{uid}/{fileName} {
+      allow read: if true;
+      allow write: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.size < 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+  }
+}

@@ -1,0 +1,61 @@
+import { App, cert, getApps, initializeApp } from 'firebase-admin/app';
+import { Firestore, getFirestore } from 'firebase-admin/firestore';
+
+/** True when the Firebase emulators are configured (local dev and e2e tests). */
+export function usingEmulators(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(env.FIRESTORE_EMULATOR_HOST || env.FIREBASE_AUTH_EMULATOR_HOST);
+}
+
+/**
+ * Initialises the Firebase Admin app once per process.
+ * With emulators no credentials are needed; otherwise the service account comes from
+ * PROJECT_ID / PROJECT_CLIENT_EMAIL / PROJECT_KEY.
+ */
+export function initFirebaseApp(env: NodeJS.ProcessEnv = process.env): App {
+  const existing = getApps()[0];
+  if (existing) return existing;
+
+  if (usingEmulators(env)) {
+    // GCLOUD_PROJECT is set by `firebase emulators:exec`; it must match the emulator project.
+    return initializeApp({ projectId: env.GCLOUD_PROJECT ?? env.PROJECT_ID ?? 'demo-linktre' });
+  }
+
+  const { PROJECT_ID, PROJECT_CLIENT_EMAIL, PROJECT_KEY } = env;
+  if (!PROJECT_ID || !PROJECT_CLIENT_EMAIL || !PROJECT_KEY) {
+    throw new Error(
+      'Missing Firebase credentials: set PROJECT_ID, PROJECT_CLIENT_EMAIL and PROJECT_KEY (see .env.example), ' +
+        'or set FIRESTORE_EMULATOR_HOST / FIREBASE_AUTH_EMULATOR_HOST to use the emulators.',
+    );
+  }
+  return initializeApp({
+    projectId: PROJECT_ID,
+    credential: cert({
+      projectId: PROJECT_ID,
+      clientEmail: PROJECT_CLIENT_EMAIL,
+      privateKey: PROJECT_KEY.replace(/\\n/g, '\n'),
+    }),
+  });
+}
+
+const firestoreByApp = new WeakMap<App, Firestore>();
+
+/** Firestore for the app, created once with `ignoreUndefinedProperties`. */
+export function getDb(app: App): Firestore {
+  let db = firestoreByApp.get(app);
+  if (!db) {
+    db = getFirestore(app);
+    // settings() may only be called once, before first use; the WeakMap guarantees that.
+    db.settings({ ignoreUndefinedProperties: true });
+    firestoreByApp.set(app, db);
+  }
+  return db;
+}
+
+/** Loads `.env` from the working directory, if present (for scripts run outside Nest). */
+export function loadDotEnv(path = '.env'): void {
+  try {
+    process.loadEnvFile(path);
+  } catch {
+    // no .env file: rely on the real environment
+  }
+}

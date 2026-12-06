@@ -1,131 +1,138 @@
+import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
-  Inject,
-  Injectable,
-  InternalServerErrorException,
-  Logger,
-  NotFoundException,
-} from "@nestjs/common";
-import * as util from "../../constant";
-import { links } from "../link/models";
-import { trees } from "./models/tree.entity";
-const Sequelize = require("sequelize");
+  DocumentSnapshot,
+  FieldValue,
+  Firestore,
+  Timestamp,
+  type UpdateData,
+} from 'firebase-admin/firestore';
+import { coded } from '../../common/errors';
+import { toIso } from '../../common/time';
+import { COLLECTIONS, FIRESTORE } from '../../firebase/firebase.constants';
+import { DEFAULT_THEME } from './tree.constants';
+import { Tree, TreeDoc, TreeNameDoc, TreePatch } from './tree.types';
+
+/** Firestore access for `trees` and `treeNames`. No ownership checks here: see TreeService. */
 @Injectable()
 export class TreeDaoService {
-  constructor(
-    @Inject("SEQUELIZE") private readonly sequelize,
-    @Inject(util.TREE_REPOSITORY)
-    private readonly treeRepository: typeof trees
-  ) {}
+  constructor(@Inject(FIRESTORE) private readonly db: Firestore) {}
 
-  async createTree(payload: any) {
-    try {
-      payload.created_at = new Date().toUTCString();
-      let result = await this.treeRepository.create(payload);
-      return result;
-    } catch (err) {
-      Logger.log(err);
-      throw new InternalServerErrorException(util.INTERNAL_ERR, err);
-    }
+  private treeRef(id: string) {
+    return this.db.collection(COLLECTIONS.trees).doc(id);
   }
 
-  async updateTree(id: number, payload: any) {
-    try {
-      let result = this.treeRepository.update(payload, {
-        where: {
-          id: id,
-        },
-      });
-      if (!result) {
-        throw new NotFoundException(util.NO_DATA);
+  private nameRef(name: string) {
+    return this.db.collection(COLLECTIONS.treeNames).doc(name);
+  }
+
+  static toTree(snap: DocumentSnapshot): Tree {
+    const d = snap.data() as TreeDoc;
+    return {
+      id: snap.id,
+      ownerUid: d.ownerUid,
+      name: d.name,
+      title: d.title ?? d.name,
+      bio: d.bio ?? '',
+      avatarUrl: d.avatarUrl ?? null,
+      socials: d.socials ?? {},
+      theme: { ...DEFAULT_THEME, ...d.theme },
+      views: d.views ?? 0,
+      clicks: d.clicks ?? 0,
+      linkCount: d.linkCount ?? 0,
+      createdAt: toIso(d.createdAt),
+      updatedAt: toIso(d.updatedAt),
+    };
+  }
+
+  async findById(id: string): Promise<Tree | null> {
+    const snap = await this.treeRef(id).get();
+    return snap.exists ? TreeDaoService.toTree(snap) : null;
+  }
+
+  /** Newest first. Sorted in memory (a user has at most MAX_TREES_PER_USER) to avoid a composite index. */
+  async findByOwner(ownerUid: string): Promise<Tree[]> {
+    const snap = await this.db.collection(COLLECTIONS.trees).where('ownerUid', '==', ownerUid).get();
+    return snap.docs
+      .map((doc) => TreeDaoService.toTree(doc))
+      .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+  }
+
+  async countByOwner(ownerUid: string): Promise<number> {
+    const agg = await this.db
+      .collection(COLLECTIONS.trees)
+      .where('ownerUid', '==', ownerUid)
+      .count()
+      .get();
+    return agg.data().count;
+  }
+
+  /** Tree id for a public name, or null. `name` must already match TREE_NAME_PATTERN. */
+  async findIdByName(name: string): Promise<string | null> {
+    const snap = await this.nameRef(name).get();
+    return snap.exists ? (snap.data() as TreeNameDoc).treeId : null;
+  }
+
+  /** Claims the name and creates the tree in one transaction, so names stay unique. */
+  async create(ownerUid: string, name: string, title: string): Promise<Tree> {
+    const treeRef = this.db.collection(COLLECTIONS.trees).doc();
+    const nameRef = this.nameRef(name);
+    const now = Timestamp.now();
+    const doc: TreeDoc = {
+      ownerUid,
+      name,
+      title,
+      bio: '',
+      avatarUrl: null,
+      socials: {},
+      theme: DEFAULT_THEME,
+      views: 0,
+      clicks: 0,
+      linkCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await this.db.runTransaction(async (tx) => {
+      const taken = await tx.get(nameRef);
+      if (taken.exists) {
+        throw new ConflictException(coded('TREE_NAME_TAKEN', `The name "${name}" is taken`));
       }
-    } catch (err) {
-      Logger.log(err);
-      throw new InternalServerErrorException(util.INTERNAL_ERR, err);
-    }
+      tx.create(nameRef, { treeId: treeRef.id, ownerUid } satisfies TreeNameDoc);
+      tx.create(treeRef, doc);
+    });
+
+    return TreeDaoService.toTree(await treeRef.get());
   }
 
-  async getTree(id: number) {
-    try {
-      let result = this.treeRepository.findOne({
-        attributes: ["id", "user_id", "created_at"],
-        where: {
-          id: id,
-          deleted_at: null,
-        },
-      });
-      if (result === null) {
-        throw new NotFoundException(util.NO_DATA);
-      }
-      return result;
-    } catch (err) {
-      Logger.log(err);
-      throw new InternalServerErrorException(util.INTERNAL_ERR);
-    }
-  }
+  /** Updates fields; when `newName` differs, moves the name claim in the same transaction. */
+  async update(id: string, patch: TreePatch, newName?: string): Promise<Tree> {
+    const treeRef = this.treeRef(id);
+    const data: UpdateData<TreeDoc> = { ...patch, updatedAt: FieldValue.serverTimestamp() };
 
-  async deleteTree(id: number) {
-    try {
-      let result = this.treeRepository.update(
-        {
-          deleted_at: new Date(),
-        },
-        {
-          where: {
-            id: id,
-          },
+    await this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(treeRef);
+      if (!snap.exists) throw new NotFoundException(coded('TREE_NOT_FOUND', 'Tree not found'));
+      const current = snap.data() as TreeDoc;
+
+      if (newName && newName !== current.name) {
+        const newNameRef = this.nameRef(newName);
+        const taken = await tx.get(newNameRef);
+        if (taken.exists) {
+          throw new ConflictException(coded('TREE_NAME_TAKEN', `The name "${newName}" is taken`));
         }
-      );
-      return result;
-    } catch (err) {
-      Logger.log(err);
-      throw new InternalServerErrorException(util.INTERNAL_ERR);
-    }
-  }
-
-  async getTreeByName(treeName: any) {
-    try {
-      // let result = await this.treeRepository.findOne({
-      //   attributes: ["tree_name"],
-      //   where: {
-      //     tree_name: this.sequelize.fn('LOWER',this.sequelize.col("tree_name"),)
-      //   },
-      // });
-      let result = await this.sequelize.query(
-        `select id,tree_name from trees where lower(tree_name) = '${treeName}'`,
-        {
-          type: "SELECT",
-        }
-      );
-      if (!result) {
-        throw new NotFoundException(util.NO_DATA);
+        tx.delete(this.nameRef(current.name));
+        tx.create(newNameRef, { treeId: id, ownerUid: current.ownerUid } satisfies TreeNameDoc);
+        data.name = newName;
       }
-      return result;
-    } catch (err) {
-      throw new InternalServerErrorException(err);
-    }
+      tx.update(treeRef, data);
+    });
+
+    return TreeDaoService.toTree(await treeRef.get());
   }
 
-  async getAllLinks(treeId) {
-    try {
-      let result = await this.treeRepository.findOne({
-        include: [
-          {
-            model: links,
-            attributes: ["id", "link_name", "link_url", "disabled"],
-            where: {
-              deleted_at: null,
-            },
-          },
-        ],
-        attributes: ["id", "tree_name"],
-        where: {
-          id: treeId,
-          deleted_at: null,
-        },
-      });
-      return result;
-    } catch (err) {
-      throw err;
-    }
+  /** Frees the name first, then deletes the tree with its links and analytics. */
+  async delete(tree: Tree): Promise<void> {
+    await this.nameRef(tree.name).delete();
+    await this.db.recursiveDelete(this.treeRef(tree.id));
   }
 }

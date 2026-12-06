@@ -1,0 +1,66 @@
+# HTTP API
+
+Source of truth: the controllers in `src/module/*/*.controller.ts` and the DTOs next to them. Swagger UI is served at `/api` (JSON at `/api-json`). Covered end to end by `test/app.e2e-spec.ts`.
+
+## Auth
+
+`Authorization: Bearer <Firebase ID token>` on every route not marked *public*. Missing → 401 `TOKEN_MISSING`; bad or expired → 401 `TOKEN_INVALID`; revoked → 401 `TOKEN_REVOKED`. The caller is always the token's user; no route takes a user id.
+
+## Envelope
+
+Success:
+
+```json
+{ "status": 200, "code": "TREE_FETCHED", "msg": "Tree fetched", "data": { } }
+```
+
+Error (`errors` only for validation failures):
+
+```json
+{ "status": 400, "code": "VALIDATION_FAILED", "msg": "Validation failed", "data": null, "errors": ["name must be ..."] }
+```
+
+Common error codes: `TREE_NOT_FOUND`, `TREE_FORBIDDEN` (403), `TREE_NAME_TAKEN` (409), `TREE_NAME_RESERVED`, `TREE_LIMIT_REACHED`, `LINK_NOT_FOUND`, `LINK_LIMIT_REACHED`, `LINK_ORDER_MISMATCH`, `USER_NOT_FOUND`, `TOO_MANY_REQUESTS` (429).
+
+Unknown body fields are rejected (400).
+
+## Types
+
+```ts
+Tree   { id, ownerUid, name, title, bio, avatarUrl|null, socials, theme, views, clicks, linkCount, createdAt, updatedAt }
+Link   { id, title, url, enabled, position, clicks, createdAt, updatedAt }
+User   { uid, displayName, email, phone, photoURL, createdAt, updatedAt, lastLoginAt }
+Theme  { preset: classic|midnight|sunset|forest|ocean|mono,
+         buttonStyle: rounded|pill|square|outline,
+         fontFamily: inter|montserrat|serif|mono,
+         accent: '#rrggbb'|null, background: '#rrggbb'|null }
+Socials  { instagram?, youtube?, x?, facebook?, linkedin?, github?, tiktok?, website? }   // http(s) URLs
+```
+
+Dates are ISO strings. Tree names: 3-30 of `a-z 0-9 _ -`, lowercased by the API, some reserved (`api`, `admin`, …). URLs must be `http(s)://` with a dotted host.
+
+## Routes
+
+| Method and path | Body / query | `data` |
+|---|---|---|
+| `GET /`, `GET /health` *public* | | `{ status: 'ok' }` |
+| `POST /me/sync` | | `User`. Creates the profile on first call; refreshes email, phone, lastLoginAt; keeps edited name/photo. Call after every sign-in. |
+| `GET /me` | | `User` (404 if never synced) |
+| `PATCH /me` | `{ displayName?, photoURL?: url\|null }` | `User` |
+| `GET /trees` | | `Tree[]`, newest first |
+| `POST /trees` → 201 | `{ name, title? }` | `Tree` (title defaults to name) |
+| `GET /trees/names/:name/available` *public* | | `{ name, available: true }` or `{ name, available: false, reason: 'invalid'\|'reserved'\|'taken' }` |
+| `GET /trees/:id` | | `Tree` |
+| `PATCH /trees/:id` | `{ name?, title?, bio?, avatarUrl?: url\|null, socials?, theme? }` | `Tree`. `socials` and `theme` replace the stored objects; `""` removes a social. Renaming frees the old name. |
+| `DELETE /trees/:id` | | `{ id }`. Deletes links and analytics, frees the name. |
+| `GET /trees/:id/links` | | `Link[]` by position, including disabled |
+| `POST /trees/:id/links` → 201 | `{ title, url, enabled? }` | `Link`, appended last |
+| `PUT /trees/:id/links/order` | `{ ids: string[] }`, every link id once | `Link[]` in the new order |
+| `PATCH /trees/:id/links/:linkId` | `{ title?, url?, enabled? }` | `Link` |
+| `DELETE /trees/:id/links/:linkId` | | `{ id }` |
+| `GET /trees/:id/analytics` | `?days=1..90` (default 30) | `{ range{from,to,days}, totals{views,clicks}, period{views,clicks}, daily[{date,views,clicks}], links[{id,title,enabled,clicks}] }` |
+| `GET /public/trees/:name` *public* | | `{ tree{id,name,title,bio,avatarUrl,socials,theme}, links[{id,title,url}] }`. Enabled links only, in order. |
+| `POST /public/trees/:name/view` *public* → 202 | | `null`. Counts a page view. |
+| `GET /r/:treeId/:linkId` *public* | | **302** to the link URL after counting a click; 404 JSON if missing or disabled. |
+
+Public routes are rate-limited per IP (view: 30/min, redirect: 60/min, others 120/min).

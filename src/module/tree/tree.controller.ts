@@ -1,131 +1,59 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  Logger,
-  Optional,
-  Param,
-  ParseIntPipe,
-  Patch,
-  Post,
-  Query,
-  Res,
-} from "@nestjs/common";
-import { ApiBearerAuth, ApiOperation, ApiParam, ApiTags } from "@nestjs/swagger";
-import { SuccessPipe } from "src/pipes/responsePipe";
-import { Public } from "../guard/decorators/public.decorator";
-import { CODE, MSG } from "./contants";
-import { CreateTreeRequestDto } from "./dto/CreateTreeRequest.dto";
-import { UpdateTreeRequestDto } from "./dto/UpdateTreeRequest.dto";
-import { TreeService } from "./tree.service";
+import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import type { AuthUser } from '../../common/auth-user';
+import { CurrentUser, Public, ResponseMessage } from '../../common/decorators';
+import { CreateTreeDto, UpdateTreeDto } from './tree.dto';
+import { TreeService } from './tree.service';
 
-@ApiTags("Tree")
-@Controller("tree")
+@ApiTags('Trees')
+@ApiBearerAuth()
+@Controller('trees')
 export class TreeController {
-  constructor(private readonly treeService: TreeService) {}
+  constructor(private readonly trees: TreeService) {}
+
+  @Get()
+  @ApiOperation({ summary: "The caller's trees, newest first" })
+  @ResponseMessage('TREES_FETCHED', 'Trees fetched')
+  list(@CurrentUser() user: AuthUser) {
+    return this.trees.listForOwner(user.uid);
+  }
 
   @Post()
-  @HttpCode(200)
-  @ApiOperation({
-    description: "Api to create tree",
-  })
-  @ApiBearerAuth("JWT-auth")
-  async createTree(@Body() payload: CreateTreeRequestDto) {
-    try {
-      let result = await this.treeService.createTree(payload);
-      return result;
-    } catch (err) {
-      Logger.log(err);
-      throw err;
-    }
+  @ApiOperation({ summary: 'Create a tree with a unique public name' })
+  @ResponseMessage('TREE_CREATED', 'Tree created')
+  create(@CurrentUser() user: AuthUser, @Body() dto: CreateTreeDto) {
+    return this.trees.create(user.uid, dto);
   }
 
-  @Patch("/:id")
-  @HttpCode(200)
-  @ApiOperation({
-    description: "Api to update tree",
-  })
-  @ApiBearerAuth("JWT-auth")
-  async updateTree(
-    @Param("id", ParseIntPipe) id: number,
-    @Body() payload: UpdateTreeRequestDto
-  ) {
-    try {
-      let result = await this.treeService.updateTree(id, payload);
-      return result;
-    } catch (err) {
-      throw err;
-    }
-  }
-
-  @Get("/")
-  @HttpCode(200)
-  @ApiOperation({
-    description: "Api to get tree",
-  })
   @Public()
-  // @ApiBearerAuth("JWT-auth")
-  async getTree(
-    @Res() res,
-    @Query("id") id: number,
-    @Query("tree_name") treeName: string
-  ) {
-    try {
-      Logger.log("Enter getTree controller");
-      let result;
-      if (!treeName) {
-        result = await this.treeService.getTree(id);
-      } else {
-        result = await this.treeService.getTreeByName(treeName);
-      }
-      return new SuccessPipe().Ok(
-              res,
-              CODE.TREE_FETCH_SUCCESS,
-              MSG.TREE_FETCH_SUCCESS,
-              result
-            );
-    } catch (err) {
-      throw err;
-    }
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Get('names/:name/available')
+  @ApiOperation({ summary: 'Whether a tree name can be used (public)' })
+  @ResponseMessage('TREE_NAME_CHECKED', 'Name checked')
+  checkName(@Param('name') name: string) {
+    return this.trees.checkName(name);
   }
 
-  @Delete("/:id")
-  @HttpCode(200)
-  @ApiOperation({
-    description: "Api to delete tree",
-  })
-  @ApiBearerAuth("JWT-auth")
-  async deleteTree(@Param("id", ParseIntPipe) id: number) {
-    try {
-      let result = await this.treeService.deleteTree(id);
-      return result;
-    } catch (err) {
-      throw err;
-    }
-  }
-  @Get("/:id/links")
-  @HttpCode(200)
-  @ApiOperation({
-    description: "Api to get all links",
-  })
-  @ApiBearerAuth("JWT-auth")
-  async getAlllinks(
-    @Res() res,
-    @Param("id", ParseIntPipe) id: number,
-  ) {
-    try {
-      let result = await this.treeService.getAllLinks(id);
-      return new SuccessPipe().Ok(
-              res,
-              CODE.LINKS_FETCH_SUCCESS,
-              MSG.LINKS_FETCH_SUCCESS,
-              result
-            );
-    } catch (err) {
-      throw err;
-    }
+  @Get(':id')
+  @ResponseMessage('TREE_FETCHED', 'Tree fetched')
+  get(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.trees.getOwned(user.uid, id);
   }
 
+  @Patch(':id')
+  @ApiOperation({ summary: 'Rename or change profile, socials and theme' })
+  @ResponseMessage('TREE_UPDATED', 'Tree updated')
+  update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: UpdateTreeDto) {
+    return this.trees.update(user.uid, id, dto);
+  }
+
+  @Delete(':id')
+  @ApiOperation({ summary: 'Delete a tree with its links and analytics' })
+  @ResponseMessage('TREE_DELETED', 'Tree deleted')
+  async delete(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    await this.trees.delete(user.uid, id);
+    return { id };
+  }
 }

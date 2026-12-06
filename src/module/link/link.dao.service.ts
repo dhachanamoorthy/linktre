@@ -1,78 +1,122 @@
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
-  Inject,
-  Injectable,
-  InternalServerErrorException,
-  Logger,
-  NotFoundException,
-} from "@nestjs/common";
-import { NotFoundError } from "rxjs";
-import * as util from "src/constant";
-import { links } from "./models";
+  DocumentSnapshot,
+  FieldValue,
+  Firestore,
+  Timestamp,
+  type UpdateData,
+} from 'firebase-admin/firestore';
+import { coded } from '../../common/errors';
+import { toIso } from '../../common/time';
+import { COLLECTIONS, FIRESTORE, TREE_SUBCOLLECTIONS } from '../../firebase/firebase.constants';
+import { MAX_LINKS_PER_TREE } from '../tree/tree.constants';
+import type { TreeDoc } from '../tree/tree.types';
+import { Link, LinkDoc, LinkPatch } from './link.types';
 
+const linkNotFound = () => new NotFoundException(coded('LINK_NOT_FOUND', 'Link not found'));
+
+/** Firestore access for `trees/{treeId}/links`. Callers check tree ownership first. */
 @Injectable()
 export class LinkDaoService {
-  constructor(
-    @Inject("SEQUELIZE") private readonly sequelize,
-    @Inject(util.LINK_REPOSITORY)
-    private readonly linkRepository: typeof links
-  ) {}
+  constructor(@Inject(FIRESTORE) private readonly db: Firestore) {}
 
-  async createLink(payload: any) {
-    try {
-      let result = await this.linkRepository.create(payload);
-      return result;
-    } catch (err) {
-      Logger.log(err);
-      throw new InternalServerErrorException(util.INTERNAL_ERR);
-    }
+  private treeRef(treeId: string) {
+    return this.db.collection(COLLECTIONS.trees).doc(treeId);
   }
-  async getLink(id: number) {
-    try {
-      let result = await this.linkRepository.findOne({
-        where: {
-          id: id,
-        },
-      });
-      if (!result) {
-        throw new NotFoundException(util.NO_DATA);
+
+  private links(treeId: string) {
+    return this.treeRef(treeId).collection(TREE_SUBCOLLECTIONS.links);
+  }
+
+  static toLink(snap: DocumentSnapshot): Link {
+    const d = snap.data() as LinkDoc;
+    return {
+      id: snap.id,
+      title: d.title,
+      url: d.url,
+      enabled: d.enabled ?? true,
+      position: d.position ?? 0,
+      clicks: d.clicks ?? 0,
+      createdAt: toIso(d.createdAt),
+      updatedAt: toIso(d.updatedAt),
+    };
+  }
+
+  /** All links of the tree, by position. */
+  async list(treeId: string): Promise<Link[]> {
+    const snap = await this.links(treeId).orderBy('position').get();
+    return snap.docs.map((doc) => LinkDaoService.toLink(doc));
+  }
+
+  async findById(treeId: string, linkId: string): Promise<Link | null> {
+    const snap = await this.links(treeId).doc(linkId).get();
+    return snap.exists ? LinkDaoService.toLink(snap) : null;
+  }
+
+  /** Appends the link after the current last one and bumps the tree's linkCount. */
+  async create(
+    treeId: string,
+    input: { title: string; url: string; enabled: boolean },
+  ): Promise<Link> {
+    const treeRef = this.treeRef(treeId);
+    const linkRef = this.links(treeId).doc();
+
+    await this.db.runTransaction(async (tx) => {
+      const tree = await tx.get(treeRef);
+      if (!tree.exists) throw new NotFoundException(coded('TREE_NOT_FOUND', 'Tree not found'));
+      if (((tree.data() as TreeDoc).linkCount ?? 0) >= MAX_LINKS_PER_TREE) {
+        throw new BadRequestException(
+          coded('LINK_LIMIT_REACHED', `A tree can have at most ${MAX_LINKS_PER_TREE} links`),
+        );
       }
-      return result;
-    } catch (err) {
-      Logger.log(err);
-      throw new InternalServerErrorException(util.INTERNAL_ERR);
-    }
+      const last = await tx.get(this.links(treeId).orderBy('position', 'desc').limit(1));
+      const position = last.empty ? 0 : ((last.docs[0].data() as LinkDoc).position ?? 0) + 1;
+
+      const now = Timestamp.now();
+      tx.create(linkRef, {
+        ...input,
+        position,
+        clicks: 0,
+        createdAt: now,
+        updatedAt: now,
+      } satisfies LinkDoc);
+      tx.update(treeRef, { linkCount: FieldValue.increment(1), updatedAt: now });
+    });
+
+    return LinkDaoService.toLink(await linkRef.get());
   }
 
-  async updateLink(id: number, payload: any) {
+  async update(treeId: string, linkId: string, patch: LinkPatch): Promise<Link> {
+    const ref = this.links(treeId).doc(linkId);
+    const data: UpdateData<LinkDoc> = { ...patch, updatedAt: FieldValue.serverTimestamp() };
     try {
-      console.log(payload);
-      let result = await this.linkRepository.update(payload, {
-        where: {
-          id: id,
-        },
+      await ref.update(data);
+    } catch (err) {
+      // gRPC NOT_FOUND: the document does not exist.
+      if ((err as { code?: number }).code === 5) throw linkNotFound();
+      throw err;
+    }
+    return LinkDaoService.toLink(await ref.get());
+  }
+
+  async delete(treeId: string, linkId: string): Promise<void> {
+    const treeRef = this.treeRef(treeId);
+    const ref = this.links(treeId).doc(linkId);
+    await this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw linkNotFound();
+      tx.delete(ref);
+      tx.update(treeRef, {
+        linkCount: FieldValue.increment(-1),
+        updatedAt: FieldValue.serverTimestamp(),
       });
-      return result;
-    } catch (err) {
-      Logger.error(err);
-      throw new InternalServerErrorException(util.INTERNAL_ERR);
-    }
+    });
   }
 
-  async deleteLink(id: number) {
-    try {
-      let result = await this.linkRepository.update(
-        {
-          deleted_at: new Date(),
-        },
-        {
-          where: {
-            id: id,
-          },
-        }
-      );
-      return result;
-    } catch (err) {
-      throw new InternalServerErrorException(util.INTERNAL_ERR);
-    }
+  /** Sets position = index for each id. The caller passes exactly the tree's link ids. */
+  async reorder(treeId: string, ids: string[]): Promise<void> {
+    const batch = this.db.batch();
+    ids.forEach((id, position) => batch.update(this.links(treeId).doc(id), { position }));
+    await batch.commit();
   }
 }
