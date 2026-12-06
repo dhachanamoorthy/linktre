@@ -10,7 +10,7 @@ import { coded } from '../../common/errors';
 import { toIso } from '../../common/time';
 import { COLLECTIONS, FIRESTORE } from '../../firebase/firebase.constants';
 import { DEFAULT_THEME } from './tree.constants';
-import { Tree, TreeDoc, TreeNameDoc, TreePatch } from './tree.types';
+import { SitemapEntry, Tree, TreeDoc, TreeNameDoc, TreePatch } from './tree.types';
 
 /** Firestore access for `trees` and `treeNames`. No ownership checks here: see TreeService. */
 @Injectable()
@@ -36,6 +36,7 @@ export class TreeDaoService {
       avatarUrl: d.avatarUrl ?? null,
       socials: d.socials ?? {},
       theme: { ...DEFAULT_THEME, ...d.theme },
+      hideFromSearch: d.hideFromSearch ?? false,
       views: d.views ?? 0,
       clicks: d.clicks ?? 0,
       linkCount: d.linkCount ?? 0,
@@ -55,6 +56,17 @@ export class TreeDaoService {
     return snap.docs
       .map((doc) => TreeDaoService.toTree(doc))
       .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+  }
+
+  /**
+   * Every page that may be indexed, for the public sitemap. Reads only two fields per tree;
+   * trees without `hideFromSearch` (created before it existed) count as indexable.
+   */
+  async listIndexable(limit: number): Promise<SitemapEntry[]> {
+    const snap = await this.db.collection(COLLECTIONS.trees).select('name', 'updatedAt', 'hideFromSearch').limit(limit).get();
+    return snap.docs
+      .filter((doc) => doc.get('hideFromSearch') !== true)
+      .map((doc) => ({ name: doc.get('name') as string, updatedAt: toIso(doc.get('updatedAt')) }));
   }
 
   async countByOwner(ownerUid: string): Promise<number> {
@@ -85,6 +97,7 @@ export class TreeDaoService {
       avatarUrl: null,
       socials: {},
       theme: DEFAULT_THEME,
+      hideFromSearch: false,
       views: 0,
       clicks: 0,
       linkCount: 0,
@@ -111,7 +124,7 @@ export class TreeDaoService {
 
     await this.db.runTransaction(async (tx) => {
       const snap = await tx.get(treeRef);
-      if (!snap.exists) throw new NotFoundException(coded('TREE_NOT_FOUND', 'Tree not found'));
+      if (!snap.exists) throw new NotFoundException(coded('TREE_NOT_FOUND', 'Page not found'));
       const current = snap.data() as TreeDoc;
 
       if (newName && newName !== current.name) {

@@ -29,7 +29,7 @@ async function signUp(email: string): Promise<{ uid: string; token: string }> {
   return { uid: body.localId, token: body.idToken };
 }
 
-describe('LinkTre API (e2e)', () => {
+describe('Linkpost API (e2e)', () => {
   let app: INestApplication;
   let http: ReturnType<typeof request>;
   let alice: { uid: string; token: string };
@@ -199,6 +199,28 @@ describe('LinkTre API (e2e)', () => {
       expect(res.body.data.tree).toMatchObject({ name: 'alice', title: 'Alice Links' });
       expect(res.body.data.tree.ownerUid).toBeUndefined();
       expect(res.body.data.links.map((l: { title: string }) => l.title)).toEqual(['Three', 'Two']);
+    });
+
+    it('lists indexable pages in the sitemap and honours the opt-out', async () => {
+      const names = async () =>
+        ((await http.get('/public/sitemap').expect(200)).body.data.pages as { name: string; updatedAt: string }[]).map(
+          (p) => p.name,
+        );
+      expect(await names()).toContain('alice');
+      const page = await http.get('/public/trees/alice').expect(200);
+      expect(page.body.data.tree).toMatchObject({ hideFromSearch: false });
+      expect(page.body.data.tree.updatedAt).toEqual(expect.any(String));
+
+      const hidden = await http.patch(`/trees/${treeId}`).set(as(alice)).send({ hideFromSearch: true }).expect(200);
+      expect(hidden.body.data.hideFromSearch).toBe(true);
+      expect(await names()).not.toContain('alice');
+      // Hidden from search engines, not from people: the page itself still works.
+      expect((await http.get('/public/trees/alice').expect(200)).body.data.tree.hideFromSearch).toBe(true);
+
+      await http.patch(`/trees/${treeId}`).set(as(alice)).send({ hideFromSearch: 'yes' }).expect(400);
+      await http.patch(`/trees/${treeId}`).set(as(bob)).send({ hideFromSearch: false }).expect(403);
+      await http.patch(`/trees/${treeId}`).set(as(alice)).send({ hideFromSearch: false }).expect(200);
+      expect(await names()).toContain('alice');
     });
 
     it('treats injection-style names as unknown', async () => {

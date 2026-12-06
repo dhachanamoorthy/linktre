@@ -15,9 +15,16 @@ export class PublicController {
 
   @Get('public/trees/:name')
   @ApiOperation({ summary: 'Profile, theme and enabled links of a tree, by name' })
-  @ResponseMessage('PUBLIC_TREE_FETCHED', 'Tree fetched')
+  @ResponseMessage('PUBLIC_TREE_FETCHED', 'Page fetched')
   getTree(@Param('name') name: string) {
     return this.publicService.getTree(name);
+  }
+
+  @Get('public/sitemap')
+  @ApiOperation({ summary: 'Names of public pages that may be indexed (for sitemap.xml)' })
+  @ResponseMessage('SITEMAP_FETCHED', 'Sitemap fetched')
+  sitemap() {
+    return this.publicService.sitemap();
   }
 
   @Post('public/trees/:name/view')

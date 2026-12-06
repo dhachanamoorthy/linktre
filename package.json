@@ -1,7 +1,7 @@
 {
   "name": "linktre",
   "version": "1.0.0",
-  "description": "LinkTre REST API (NestJS + Firestore)",
+  "description": "Linkpost REST API (NestJS + Firestore)",
   "private": true,
   "license": "UNLICENSED",
   "engines": {

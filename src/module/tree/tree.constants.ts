@@ -55,6 +55,7 @@ export const RESERVED_TREE_NAMES = new Set([
   'help',
   'home',
   'linktre',
+  'linkpost',
   'login',
   'logout',
   'privacy',

@@ -13,6 +13,7 @@ const tree = (overrides: Partial<Tree> = {}): Tree => ({
   avatarUrl: null,
   socials: {},
   theme: { preset: 'classic', buttonStyle: 'rounded', fontFamily: 'inter', accent: null, background: null },
+  hideFromSearch: false,
   views: 0,
   clicks: 0,
   linkCount: 0,

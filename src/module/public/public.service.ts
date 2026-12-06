@@ -4,6 +4,7 @@ import { AnalyticsDaoService } from '../analytics/analytics.dao.service';
 import { LinkDaoService } from '../link/link.dao.service';
 import { Socials, Theme, TREE_NAME_PATTERN } from '../tree/tree.constants';
 import { TreeDaoService } from '../tree/tree.dao.service';
+import type { SitemapEntry } from '../tree/tree.types';
 
 /** What a visitor of `<site>/<name>` gets: no owner id, no counters, enabled links only. */
 export interface PublicTree {
@@ -15,6 +16,9 @@ export interface PublicTree {
     avatarUrl: string | null;
     socials: Socials;
     theme: Theme;
+    /** Render with `noindex` when true. */
+    hideFromSearch: boolean;
+    updatedAt: string | null;
   };
   links: { id: string; title: string; url: string }[];
 }
@@ -22,7 +26,9 @@ export interface PublicTree {
 /** Firestore auto ids are 20 alphanumerics; anything else cannot be a document of ours. */
 const ID_PATTERN = /^[A-Za-z0-9]{1,64}$/;
 
-const treeNotFound = () => new NotFoundException(coded('TREE_NOT_FOUND', 'Tree not found'));
+export const SITEMAP_LIMIT = 50_000;
+
+const treeNotFound = () => new NotFoundException(coded('TREE_NOT_FOUND', 'Page not found'));
 const linkNotFound = () => new NotFoundException(coded('LINK_NOT_FOUND', 'Link not found'));
 
 @Injectable()
@@ -48,11 +54,16 @@ export class PublicService {
     const id = await this.resolveName(rawName);
     const [tree, links] = await Promise.all([this.trees.findById(id), this.links.list(id)]);
     if (!tree) throw treeNotFound();
-    const { name, title, bio, avatarUrl, socials, theme } = tree;
+    const { name, title, bio, avatarUrl, socials, theme, hideFromSearch, updatedAt } = tree;
     return {
-      tree: { id, name, title, bio, avatarUrl, socials, theme },
+      tree: { id, name, title, bio, avatarUrl, socials, theme, hideFromSearch, updatedAt },
       links: links.filter((l) => l.enabled).map(({ id, title, url }) => ({ id, title, url })),
     };
+  }
+
+  /** Names of pages search engines may index (sitemap protocol limit: 50,000 URLs). */
+  sitemap(): Promise<{ pages: SitemapEntry[] }> {
+    return this.trees.listIndexable(SITEMAP_LIMIT).then((pages) => ({ pages }));
   }
 
   async recordView(rawName: string): Promise<void> {

@@ -27,7 +27,7 @@ Unknown body fields are rejected (400).
 ## Types
 
 ```ts
-Tree   { id, ownerUid, name, title, bio, avatarUrl|null, socials, theme, views, clicks, linkCount, createdAt, updatedAt }
+Tree   { id, ownerUid, name, title, bio, avatarUrl|null, socials, theme, hideFromSearch, views, clicks, linkCount, createdAt, updatedAt }
 Link   { id, title, url, enabled, position, clicks, createdAt, updatedAt }
 User   { uid, displayName, email, phone, photoURL, createdAt, updatedAt, lastLoginAt }
 Theme  { preset: classic|midnight|sunset|forest|ocean|mono,
@@ -51,7 +51,7 @@ Dates are ISO strings. Tree names: 3-30 of `a-z 0-9 _ -`, lowercased by the API,
 | `POST /trees` → 201 | `{ name, title? }` | `Tree` (title defaults to name) |
 | `GET /trees/names/:name/available` *public* | | `{ name, available: true }` or `{ name, available: false, reason: 'invalid'\|'reserved'\|'taken' }` |
 | `GET /trees/:id` | | `Tree` |
-| `PATCH /trees/:id` | `{ name?, title?, bio?, avatarUrl?: url\|null, socials?, theme? }` | `Tree`. `socials` and `theme` replace the stored objects; `""` removes a social. Renaming frees the old name. |
+| `PATCH /trees/:id` | `{ name?, title?, bio?, avatarUrl?: url\|null, socials?, theme?, hideFromSearch?: boolean }` | `Tree`. `socials` and `theme` replace the stored objects; `""` removes a social. Renaming frees the old name. |
 | `DELETE /trees/:id` | | `{ id }`. Deletes links and analytics, frees the name. |
 | `GET /trees/:id/links` | | `Link[]` by position, including disabled |
 | `POST /trees/:id/links` → 201 | `{ title, url, enabled? }` | `Link`, appended last |
@@ -59,7 +59,8 @@ Dates are ISO strings. Tree names: 3-30 of `a-z 0-9 _ -`, lowercased by the API,
 | `PATCH /trees/:id/links/:linkId` | `{ title?, url?, enabled? }` | `Link` |
 | `DELETE /trees/:id/links/:linkId` | | `{ id }` |
 | `GET /trees/:id/analytics` | `?days=1..90` (default 30) | `{ range{from,to,days}, totals{views,clicks}, period{views,clicks}, daily[{date,views,clicks}], links[{id,title,enabled,clicks}] }` |
-| `GET /public/trees/:name` *public* | | `{ tree{id,name,title,bio,avatarUrl,socials,theme}, links[{id,title,url}] }`. Enabled links only, in order. |
+| `GET /public/trees/:name` *public* | | `{ tree{id,name,title,bio,avatarUrl,socials,theme,hideFromSearch,updatedAt}, links[{id,title,url}] }`. Enabled links only, in order. The site renders `noindex` when `hideFromSearch`. |
+| `GET /public/sitemap` *public* | | `{ pages[{name, updatedAt}] }`: every page whose owner has not turned on `hideFromSearch` (at most 50,000). Feeds the public site's `sitemap.xml`. |
 | `POST /public/trees/:name/view` *public* → 202 | | `null`. Counts a page view. |
 | `GET /r/:treeId/:linkId` *public* | | **302** to the link URL after counting a click; 404 JSON if missing or disabled. |
 
