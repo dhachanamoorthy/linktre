@@ -12,5 +12,6 @@ npm run check:all   # all three repos: lint, typecheck, unit, build, API e2e, br
 ```
 
 - API reference: [docs/api.md](docs/api.md)
+- Deploying to Google Cloud Run: [docs/deploy-cloud-run.md](docs/deploy-cloud-run.md)
 - Architecture and conventions: [AGENTS.md](AGENTS.md)
 - Dashboard: [linktre-app](https://github.com/dhachanamoorthy/linktre-app) · Public page: [linktre-client](https://github.com/dhachanamoorthy/linktre-client)
