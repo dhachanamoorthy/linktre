@@ -97,6 +97,8 @@ Before calling anything done, run `npm run check:all` (`scripts/check-all.sh`): 
 
 ## Deployment
 
+**A push to `master` deploys to production** (Cloud Run) once the tests pass: `.github/workflows/api.yml`, which also tests every PR. Setup and rollback: "Automatic deploys" in [docs/deploy-cloud-run.md](docs/deploy-cloud-run.md).
+
 Google Cloud Run (recommended, short wake-up): `Dockerfile` plus [docs/deploy-cloud-run.md](docs/deploy-cloud-run.md); set only `PROJECT_ID` and `CORS_ORIGINS`, since the service's own identity replaces the key (`initFirebaseApp` falls back to application default credentials when `PROJECT_CLIENT_EMAIL` and `PROJECT_KEY` are unset). Render: `render.yaml` is a Blueprint (New → Blueprint in the Render dashboard) that builds and deploys `master` on every push, with `/health` as the health check; it asks for the secrets on creation. Heroku-style hosts: `Procfile` runs `npm run start:prod`; `heroku-postbuild` builds. Required env: `PROJECT_ID`, `PROJECT_CLIENT_EMAIL`, `PROJECT_KEY`, `CORS_ORIGINS`, `PORT` (set by the host). Deploy rules with `npx firebase deploy --only firestore:rules,storage --project <id>`.
 
 ## Known limitations
