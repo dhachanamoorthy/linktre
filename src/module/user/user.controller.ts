@@ -1,180 +1,46 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  InternalServerErrorException,
-  Logger,
-  Param,
-  ParseIntPipe,
-  Patch,
-  Post,
-  Res,
-  UseGuards,
-} from "@nestjs/common";
-import {
-  ApiBearerAuth,
-  ApiCreatedResponse,
-  ApiOperation,
-  ApiParam,
-} from "@nestjs/swagger";
-import { SuccessPipe } from "src/pipes/responsePipe";
-import { AuthGuard } from "../guard/auth.guard";
-import { CODE, MSG } from "./contants";
-import { CreateUserRequestDto } from "./dto/createUser.request.dto";
-import { UpdateUserRequestDto } from "./dto/updateUser.request.dto";
-import { UserService } from "./user.service";
+import { Body, Controller, Get, HttpCode, NotFoundException, Patch, Post } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { AuthUser } from '../../common/auth-user';
+import { CurrentUser, ResponseMessage } from '../../common/decorators';
+import { coded } from '../../common/errors';
+import { UserDaoService } from './user.dao.service';
+import { UserDoc } from './user.types';
+import { UpdateMeDto } from './user.dto';
 
-@Controller("users")
+/** The caller's own profile. There is no route to read another user. */
+@ApiTags('Me')
+@ApiBearerAuth()
+@Controller('me')
 export class UserController {
-  constructor(private readonly userService: UserService) {}
+  constructor(private readonly users: UserDaoService) {}
 
-  @Post()
+  @Post('sync')
   @HttpCode(200)
-  @ApiOperation({
-    description: "Api to create user",
-  })
-  @ApiCreatedResponse({
-    description: "Registered User Successfully",
-  })
-  @ApiBearerAuth("JWT-auth")
-  async createUser(
-    @Res() res,
-    @Body() body: CreateUserRequestDto
-  ): Promise<any> {
-    try {
-      let result = await this.userService.addUser(body);
-      return new SuccessPipe().Created(
-        res,
-        CODE.USER_CREATE_SUCCESS,
-        MSG.USER_CREATE_SUCCESS,
-        result
-      );
-    } catch (err) {
-      Logger.error(err);
-      throw err;
-    }
-  }
-
-  @Get("/:id")
-  @HttpCode(200)
-  @ApiOperation({
-    description: "Api to get user",
-  })
-  @ApiCreatedResponse({
-    description: "Fetched Users Successfully",
-  })
-  @ApiBearerAuth("JWT-auth")
-  async getUser(@Res() res, @Param("id", ParseIntPipe) id: number) {
-    try {
-      let result = await this.userService.getUser(id);
-      return new SuccessPipe().Ok(
-        res,
-        CODE.USER_FETCH_SUCCESS,
-        MSG.USER_FETCH_SUCCESS,
-        result
-      );
-    } catch (err) {
-      Logger.error(err);
-      throw err;
-    }
+  @ApiOperation({ summary: 'Create or refresh the profile from the token; call after sign-in' })
+  @ResponseMessage('USER_SYNCED', 'Profile synced')
+  sync(@CurrentUser() user: AuthUser) {
+    return this.users.syncFromToken(user);
   }
 
   @Get()
-  @HttpCode(200)
-  @ApiOperation({
-    description: "Api to get all user",
-  })
-  @ApiCreatedResponse({
-    description: "Fetched Users Successfully",
-  })
-  @ApiBearerAuth("JWT-auth")
-  @UseGuards(AuthGuard)
-  async getAllUsers(@Res() res) {
-    try {
-      let result = await this.userService.getAllUsers();
-      return new SuccessPipe().Ok(
-        res,
-        CODE.USER_FETCH_SUCCESS,
-        MSG.USER_FETCH_SUCCESS,
-        result
+  @ResponseMessage('USER_FETCHED', 'Profile fetched')
+  async get(@CurrentUser() user: AuthUser) {
+    const found = await this.users.findByUid(user.uid);
+    if (!found) {
+      throw new NotFoundException(
+        coded('USER_NOT_FOUND', 'Profile not found; call POST /me/sync first'),
       );
-    } catch (err) {
-      Logger.error(err);
-      throw err;
     }
+    return found;
   }
 
-  @Patch("/:id")
-  @HttpCode(200)
-  @ApiOperation({
-    description: "Api to update user",
-  })
-  @ApiCreatedResponse({
-    description: "User Updated Successfully",
-  })
-  @ApiBearerAuth("JWT-auth")
-  async updateUser(
-    @Res() res,
-    @Param("id", ParseIntPipe) id: number,
-    @Body() payload: UpdateUserRequestDto
-  ) {
-    try {
-      let result = this.userService.updateUser(id, payload);
-      return new SuccessPipe().Ok(
-        res,
-        CODE.USER_UPDATED_SUCCESS,
-        MSG.USER_UPDATED_SUCCESS,
-        result
-      );
-    } catch (err) {
-      throw err;
-    }
-  }
-
-  @Delete("/:id")
-  @HttpCode(200)
-  @ApiOperation({
-    description: "Api to delete user",
-  })
-  @ApiCreatedResponse({
-    description: "User Updated Successfully",
-  })
-  @ApiBearerAuth("JWT-auth")
-  async deleteUser(@Res() res, @Param("id", ParseIntPipe) id: number) {
-    try {
-      let result = this.userService.deleteUser(id);
-      return new SuccessPipe().Ok(
-        res,
-        CODE.USER_DELETE_SUCCESS,
-        MSG.USER_DELETE_SUCCESS,
-        result
-      );
-    } catch (err) {
-      throw err;
-    }
-  }
-  @Get("/:id/trees")
-  @HttpCode(200)
-  @ApiOperation({
-    description: "Api to get all trees associated with user",
-  })
-  @ApiCreatedResponse({
-    description: "Trees Fetched Successfully",
-  })
-  @ApiBearerAuth("JWT-auth")
-  async getAllTrees(@Res() res, @Param("id", ParseIntPipe) id: number) {
-    try {
-      let result =await this.userService.getAllTrees(id);
-      return new SuccessPipe().Ok(
-        res,
-        CODE.GET_ALL_ASSOC_TREES,
-        MSG.GET_ALL_ASSOC_TREES,
-        result
-      );
-    } catch (err) {
-      throw err;
-    }
+  @Patch()
+  @ApiOperation({ summary: 'Change display name or photo' })
+  @ResponseMessage('USER_UPDATED', 'Profile updated')
+  update(@CurrentUser() user: AuthUser, @Body() dto: UpdateMeDto) {
+    const patch: Partial<Pick<UserDoc, 'displayName' | 'photoURL'>> = {};
+    if (dto.displayName !== undefined) patch.displayName = dto.displayName;
+    if (dto.photoURL !== undefined) patch.photoURL = dto.photoURL;
+    return this.users.update(user.uid, patch);
   }
 }

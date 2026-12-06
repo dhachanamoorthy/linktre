@@ -1,0 +1,106 @@
+# linktre — backend API
+
+NestJS 11 + TypeScript REST API for LinkTre, a "link in bio" app. Data in **Firestore**, sign-in with **Firebase Auth** ID tokens, both through the Firebase Admin SDK.
+
+## The LinkTre system
+
+Three git repositories, checked out side by side:
+
+| Repo | Role | Stack | Default branch |
+|---|---|---|---|
+| `linktre` (this one) | REST API | NestJS 11, Firestore, Firebase Admin | `master` |
+| `../linktre-app` | Dashboard: sign in, manage trees, links, theme, analytics | Vite, React 19, MUI 9, TanStack Query | `development` |
+| `../linktre-client` | Public page at `/<tree name>` | Next.js 16 (app router), Tailwind 4 | `master` |
+
+Domain: a **user** owns up to 10 **trees**; a tree has a unique public name and up to 100 **links**.
+
+The HTTP contract is [docs/api.md](docs/api.md). Both frontends depend on it: a route or response change needs matching changes there and in `linktre-app/src/lib/api.ts` / `types.ts` and `linktre-client/lib/api.ts`.
+
+## Commands
+
+```bash
+npm ci
+npm run build          # dist/
+npm run start:dev      # watch mode; needs .env (or emulators)
+npm run lint           # ESLint 9 flat config, type-aware
+npm run typecheck
+npm test               # unit tests (src/**/*.spec.ts), no Firebase needed
+npm run test:e2e       # starts Auth + Firestore emulators, runs test/app.e2e-spec.ts, stops them
+npm run check:all      # every check in all three repos, including the browser e2e tests
+npm run emulators      # Auth, Firestore, Storage emulators + UI on :4000 for local dev
+npm run migrate:users -- --dry-run   # see "Migrating auth users"
+```
+
+The emulators need **Java 21+**. The test scripts find one through `JAVA_HOME` or Homebrew's `openjdk*`, even when the default `java` is older. `npm run emulators` doesn't; for it, put a newer JDK first on the PATH, e.g. `PATH="/opt/homebrew/opt/openjdk@27/bin:$PATH" npm run emulators`.
+
+## Configuration
+
+Copy `.env.example` to `.env`. Either fill in the service account (`PROJECT_ID`, `PROJECT_CLIENT_EMAIL`, `PROJECT_KEY`) or uncomment the emulator variables. Set `CORS_ORIGINS` to the dashboard and public site origins in production; empty allows every origin.
+
+## Layout
+
+```
+src/
+  main.ts                  CORS, trust proxy, Swagger at /api, listen
+  app.module.ts            global AuthGuard, ValidationPipe, ResponseInterceptor, AllExceptionsFilter, throttler
+  firebase/                Admin SDK init (firebase.app.ts), injection tokens and collection names
+  common/                  auth guard, @Public/@CurrentUser/@ResponseMessage, envelope, error filter, coded(), time helpers
+  module/
+    user/                  /me: profile synced from the token
+    tree/                  /trees: CRUD, name rules, theme constants
+    link/                  /trees/:treeId/links: CRUD and reorder
+    analytics/             counters and /trees/:treeId/analytics
+    public/                /public/trees/:name, view counting, /r/:treeId/:linkId click redirect
+    health/                / and /health
+  scripts/migrate-auth-users.ts
+firestore.rules            deny-all for clients (only the Admin SDK touches Firestore)
+storage.rules              users write images < 2 MB to profile_pic/{uid}/
+```
+
+## Firestore data model
+
+```
+users/{uid}                        displayName, email, phone, photoURL, createdAt, updatedAt, lastLoginAt
+trees/{treeId}                     ownerUid, name, title, bio, avatarUrl, socials{}, theme{}, views, clicks, linkCount, createdAt, updatedAt
+trees/{treeId}/links/{linkId}      title, url, enabled, position, clicks, createdAt, updatedAt
+trees/{treeId}/daily/{YYYY-MM-DD}  date, views, totalClicks, clicks{linkId: n}     (UTC days)
+treeNames/{name}                   treeId, ownerUid      (one doc per name: guarantees uniqueness)
+```
+
+There are no composite indexes: queries are single-field and small results are sorted in memory. Keep it that way or add the index to `firestore.indexes.json`.
+
+## Conventions
+
+- Layers per module: `controller` → `service` (rules, ownership) → `dao.service` (Firestore only). DAO methods return API shapes (`Tree`, `Link`, `User`) with ISO date strings, built by a static `toX(snapshot)`.
+- **Every owner-only operation goes through `TreeService.getOwned(uid, treeId)`**, which throws 404/403. Never take a user id from the URL or body; use `@CurrentUser()`.
+- Routes are authenticated by default. Mark public ones `@Public()` and add `@UseGuards(ThrottlerGuard)`.
+- Controllers return plain data; `ResponseInterceptor` wraps it as `{ status, code, msg, data }`. Set code/msg with `@ResponseMessage('CODE', 'Message')`. Don't use `@Res()` except for the redirect.
+- Errors: throw Nest HTTP exceptions with `coded('MACHINE_CODE', 'Human message')`; the filter makes `{ status, code, msg, data: null, errors? }`.
+- DTOs use class-validator; the global pipe has `whitelist` + `forbidNonWhitelisted`, so unknown fields are a 400. Normalise input with `@Transform` (trim, lowercase names).
+- Name changes and creates go through a transaction that claims `treeNames/{name}`.
+- Theme ids, social keys, name pattern, reserved names and limits live in `module/tree/tree.constants.ts`. The frontends copy the ids in `theme/presets.json`; change all three together.
+- Imports are relative (no `src/` alias).
+
+## Testing
+
+Before calling anything done, run `npm run check:all` (`scripts/check-all.sh`): lint, typecheck, unit tests and build in all three repos, then the API e2e and the browser e2e suites, with a pass/fail summary. `--quick` skips both e2e suites.
+
+- Unit tests mock the DAO (`*.service.spec.ts`); the guard, envelope interceptor and error filter have their own specs in `common/`.
+- `test/app.e2e-spec.ts` runs the real app against the emulators, signing users up through the Auth emulator REST API. Add a case there for every new route, including the 401/403 path.
+- `test/jest-e2e.json` compiles the ESM-only `jose` package (used by firebase-admin) with ts-jest; keep that transform.
+- `scripts/with-emulators.sh <emulators> "<command>"` finds Java 21+ and runs the command inside `firebase emulators:exec`; both e2e suites use it.
+- Browser tests for the whole stack (dashboard + public site + this API) are in `../linktre-app/e2e/`; see "Browser e2e tests" in `../linktre-app/AGENTS.md`. They start this API with `npm run build && node dist/main` on port 8100 and `RATE_LIMIT_DISABLED=true` (only for tests: it turns off the throttler). A route or response change usually needs a matching change there.
+
+## Migrating auth users
+
+`npm run migrate:users -- --dry-run`, then without `--dry-run`. It creates `users/{uid}` for every Firebase Auth user that has none and removes the legacy numeric `id` custom claim from the Postgres version. Existing profiles are left alone; re-running changes nothing. It uses the credentials in `.env`, so check `PROJECT_ID` before running for real.
+
+## Deployment
+
+`Procfile` runs `npm run start:prod`; `heroku-postbuild` builds. Required env: `PROJECT_ID`, `PROJECT_CLIENT_EMAIL`, `PROJECT_KEY`, `CORS_ORIGINS`, `PORT` (set by the host). Deploy rules with `npx firebase deploy --only firestore:rules,storage --project <id>`.
+
+## Known limitations
+
+- Rate limiting is in memory, per instance.
+- View counts are de-duplicated per browser session on the client only; the API counts every POST.
+- Reordering while another tab adds a link can leave two links with the same position (the order is still stable).

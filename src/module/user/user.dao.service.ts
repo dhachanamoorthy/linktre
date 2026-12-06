@@ -1,148 +1,83 @@
-import {
-  ImATeapotException,
-  Inject,
-  Injectable,
-  InternalServerErrorException,
-  Logger,
-  NotFoundException,
-  ParseIntPipe,
-} from "@nestjs/common";
-import { users } from "./models/users.entity";
-import * as util from "../../constant";
-import * as VError from "verror";
-import { UpdateUserRequestDto } from "./dto/updateUser.request.dto";
-import { Op } from "sequelize/dist";
-import { trees } from "../tree/models";
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { DocumentSnapshot, Firestore, Timestamp } from 'firebase-admin/firestore';
+import type { AuthUser } from '../../common/auth-user';
+import { coded } from '../../common/errors';
+import { toIso } from '../../common/time';
+import { COLLECTIONS, FIRESTORE } from '../../firebase/firebase.constants';
+import { User, UserDoc } from './user.types';
+
 @Injectable()
 export class UserDaoService {
-  constructor(
-    @Inject("SEQUELIZE") private readonly sequelize,
-    @Inject(util.USER_REPOSITORY)
-    private readonly userRepository: typeof users
-  ) {}
+  constructor(@Inject(FIRESTORE) private readonly db: Firestore) {}
 
-  async addUser(payload: any) {
-    try {
+  private ref(uid: string) {
+    return this.db.collection(COLLECTIONS.users).doc(uid);
+  }
 
-      let result = await this.userRepository.findOne({
-        where:{
-          uuid:payload.uuid
-        }
-      });
-      if(result){
-        return result;
+  static toUser(snap: DocumentSnapshot): User {
+    const d = snap.data() as UserDoc;
+    return {
+      uid: snap.id,
+      displayName: d.displayName ?? null,
+      email: d.email ?? null,
+      phone: d.phone ?? null,
+      photoURL: d.photoURL ?? null,
+      createdAt: toIso(d.createdAt),
+      updatedAt: toIso(d.updatedAt),
+      lastLoginAt: toIso(d.lastLoginAt),
+    };
+  }
+
+  async findByUid(uid: string): Promise<User | null> {
+    const snap = await this.ref(uid).get();
+    return snap.exists ? UserDaoService.toUser(snap) : null;
+  }
+
+  /**
+   * Called on every sign-in. Creates the profile from the token on first sign-in;
+   * afterwards refreshes email, phone and lastLoginAt but keeps the user's own edits.
+   */
+  async syncFromToken(user: AuthUser): Promise<User> {
+    const ref = this.ref(user.uid);
+    const now = Timestamp.now();
+    await this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) {
+        tx.create(ref, {
+          displayName: user.name,
+          email: user.email,
+          phone: user.phone,
+          photoURL: user.picture,
+          createdAt: now,
+          updatedAt: now,
+          lastLoginAt: now,
+        } satisfies UserDoc);
+      } else {
+        const d = snap.data() as UserDoc;
+        tx.update(ref, {
+          email: user.email ?? d.email ?? null,
+          phone: user.phone ?? d.phone ?? null,
+          displayName: d.displayName ?? user.name,
+          photoURL: d.photoURL ?? user.picture,
+          lastLoginAt: now,
+        });
       }
-      else{
-        result = await this.userRepository.create(payload);
+    });
+    return UserDaoService.toUser(await ref.get());
+  }
+
+  async update(uid: string, patch: Partial<Pick<UserDoc, 'displayName' | 'photoURL'>>): Promise<User> {
+    const ref = this.ref(uid);
+    try {
+      await ref.update({ ...patch, updatedAt: Timestamp.now() });
+    } catch (err) {
+      if ((err as { code?: number }).code === 5) {
+        throw new NotFoundException(
+          coded('USER_NOT_FOUND', 'Profile not found; call POST /me/sync first'),
+        );
       }
-      return result;
-    } catch (err) {
-      Logger.log(err);
-      throw new InternalServerErrorException("Internal Server Error");
-    }
-  }
-
-  async getUser(id: number) {
-    try {
-      const query = {
-        attributes: [
-          "id",
-          "username",
-          "email",
-          "mobile",
-          "image_url",
-          "last_login",
-        ],
-        where: {
-          id: id,
-          deleted_at: null,
-        },
-      };
-      let result = await this.userRepository.findOne(query);
-      if (!result) {
-        throw new NotFoundException("No data Found");
-      }
-      return result;
-    } catch (err) {
-       throw new InternalServerErrorException("Internal Server Error");
-    }
-  }
-
-  async getAllUsers() {
-    try {
-      const query = {
-        attributes: ["id", "username", "email", "mobile", "image_url"],
-        where: {
-          deleted_at: null,
-        },
-      };
-      let result = await this.userRepository.findAll(query);
-      if (!result) {
-        throw new NotFoundException("No data Found");
-      }
-      return result;
-    } catch (err) {
-      throw new VError(
-        {
-          name: "GET USER DAO ERROR",
-          cause: err,
-        },
-        "GET USER DAO ERROR"
-      );
-    }
-  }
-
-  async updateUser(id: number, payload: UpdateUserRequestDto) {
-    try {
-      const query: any = {
-        where: {
-          id: id,
-        },
-      };
-      let result = await this.userRepository.update(payload, query);
-      return result;
-    } catch (err) {
-      throw new Error("Internal Server Error");
-    }
-  }
-
-  async deleteUser(id: number) {
-    try {
-      const data = {
-        deleted_at: new Date(),
-      };
-      const query = {
-        where: {
-          id: id,
-        },
-      };
-      let result = this.userRepository.update(data, query);
-      return result;
-    } catch (err) {
-      Logger.log(err);
-      throw new InternalServerErrorException("Internal Server Error");
-    }
-  }
-  async getAllTrees(userId:number){
-    try{
-      let result = await this.userRepository.findOne({
-        include:[
-          {
-            model:trees,
-            attributes:['id','tree_name','created_at','deleted_at'],
-            where:{
-              deleted_at:null
-            }
-          }
-        ],
-        attributes:['id','username'],
-        where:{
-          id:userId
-        }
-      });
-      return result;
-    }catch(err){
       throw err;
     }
+    return UserDaoService.toUser(await ref.get());
   }
 }

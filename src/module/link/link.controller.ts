@@ -1,98 +1,62 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  InternalServerErrorException,
-  Logger,
-  Param,
-  Patch,
-  Post,
-  Res,
-} from "@nestjs/common";
-import { CreateLinkRequestDto } from "./dto/createLink.request.dto";
-import { LinkService } from "./link.service";
-import * as util from "src/constant";
-import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
-import { UpdateLinkRequestDto } from "./dto/updateLink.request.dto";
-import { SuccessPipe } from "src/pipes/responsePipe";
-import { MSG, CODE } from "./constants";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { AuthUser } from '../../common/auth-user';
+import { CurrentUser, ResponseMessage } from '../../common/decorators';
+import { CreateLinkDto, ReorderLinksDto, UpdateLinkDto } from './link.dto';
+import { LinkService } from './link.service';
 
-@ApiTags("Link")
-@Controller("link")
+@ApiTags('Links')
+@ApiBearerAuth()
+@Controller('trees/:treeId/links')
 export class LinkController {
-  constructor(private readonly linkService: LinkService) {}
-  @Post("/")
-  @ApiOperation({
-    description: "Api to create link",
-  })
-  @ApiBearerAuth("JWT-auth")
-  async createLink(@Res() res, @Body() payload: CreateLinkRequestDto) {
-    try {
-      let result = this.linkService.createLink(payload);
+  constructor(private readonly links: LinkService) {}
 
-      return new SuccessPipe().Created(
-        res,
-        CODE.LINK_CREATE_SUCCESS,
-        MSG.LINK_CREATE_SUCCESS,
-        result
-      );
-    } catch (err) {
-      Logger.error(err);
-      throw err;
-    }
-  }
-  @Get("/:id")
-  @ApiBearerAuth("JWT-auth")
-  async getLink(@Res() res, @Param("id") id: number) {
-    try {
-      let result = await this.linkService.getLink(id);
-      return new SuccessPipe().Ok(
-        res,
-        CODE.LINK_FETCH_SUCCESS,
-        MSG.LINK_FETCH_SUCCESS,
-        result
-      );
-    } catch (err) {
-      Logger.error(err);
-      throw err;
-    }
+  @Get()
+  @ApiOperation({ summary: 'All links of a tree, by position (including disabled ones)' })
+  @ResponseMessage('LINKS_FETCHED', 'Links fetched')
+  list(@CurrentUser() user: AuthUser, @Param('treeId') treeId: string) {
+    return this.links.list(user.uid, treeId);
   }
 
-  @Patch("/:id")
-  @ApiBearerAuth("JWT-auth")
-  async updateLink(
-    @Res() res,
-    @Param("id") id: number,
-    @Body() payload: UpdateLinkRequestDto
+  @Post()
+  @ApiOperation({ summary: 'Add a link at the end' })
+  @ResponseMessage('LINK_CREATED', 'Link created')
+  create(@CurrentUser() user: AuthUser, @Param('treeId') treeId: string, @Body() dto: CreateLinkDto) {
+    return this.links.create(user.uid, treeId, dto);
+  }
+
+  /** Declared before `:linkId` routes so "order" is not taken as a link id. */
+  @Put('order')
+  @ApiOperation({ summary: 'Reorder: send every link id in the new order' })
+  @ResponseMessage('LINKS_REORDERED', 'Links reordered')
+  reorder(
+    @CurrentUser() user: AuthUser,
+    @Param('treeId') treeId: string,
+    @Body() dto: ReorderLinksDto,
   ) {
-    try {
-      let result = await this.linkService.updateLink(id, payload);
-      return new SuccessPipe().Ok(
-        res,
-        CODE.LINK_UPDATE_SUCCESS,
-        MSG.LINK_UPDATE_SUCCESS,
-        result
-      );
-    } catch (err) {
-      Logger.error(err);
-      throw err;
-    }
+    return this.links.reorder(user.uid, treeId, dto.ids);
   }
 
-  @Delete("/:id")
-  @ApiBearerAuth("JWT-auth")
-  async deleteLink(@Res() res, @Param("id") link_id: number) {
-    try {
-      let result = await this.linkService.deleteLink(link_id);
-      return new SuccessPipe().Ok(
-        res,
-        CODE.LINK_DELETE_SUCCESS,
-        MSG.LINK_DELETE_SUCCESS,
-        result
-      );
-    } catch (err) {
-      throw err;
-    }
+  @Patch(':linkId')
+  @ApiOperation({ summary: 'Edit title or URL, or enable/disable' })
+  @ResponseMessage('LINK_UPDATED', 'Link updated')
+  update(
+    @CurrentUser() user: AuthUser,
+    @Param('treeId') treeId: string,
+    @Param('linkId') linkId: string,
+    @Body() dto: UpdateLinkDto,
+  ) {
+    return this.links.update(user.uid, treeId, linkId, dto);
+  }
+
+  @Delete(':linkId')
+  @ResponseMessage('LINK_DELETED', 'Link deleted')
+  async delete(
+    @CurrentUser() user: AuthUser,
+    @Param('treeId') treeId: string,
+    @Param('linkId') linkId: string,
+  ) {
+    await this.links.delete(user.uid, treeId, linkId);
+    return { id: linkId };
   }
 }

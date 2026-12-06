@@ -1,24 +1,363 @@
-import { Test, TestingModule } from '@nestjs/testing';
+/**
+ * End-to-end tests against the Firebase emulators. Run with `npm run test:e2e`, which starts
+ * the Auth and Firestore emulators, runs this file, and stops them.
+ */
 import { INestApplication } from '@nestjs/common';
-import * as request from 'supertest';
-import { AppModule } from './../src/app.module';
+import { Test } from '@nestjs/testing';
+import { getAuth } from 'firebase-admin/auth';
+import request from 'supertest';
+import { AppModule } from '../src/app.module';
+import { getDb, initFirebaseApp } from '../src/firebase/firebase.app';
+import { migrateAuthUsers } from '../src/scripts/migrate-auth-users';
 
-describe('AppController (e2e)', () => {
+const AUTH_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+if (!AUTH_HOST || !process.env.FIRESTORE_EMULATOR_HOST) {
+  throw new Error('Run through `npm run test:e2e` so the Firebase emulators are up.');
+}
+
+/** Signs up a user in the Auth emulator and returns an ID token. */
+async function signUp(email: string): Promise<{ uid: string; token: string }> {
+  const res = await fetch(
+    `http://${AUTH_HOST}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake-api-key`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: 'secret123', returnSecureToken: true }),
+    },
+  );
+  const body = (await res.json()) as { localId: string; idToken: string };
+  return { uid: body.localId, token: body.idToken };
+}
+
+describe('LinkTre API (e2e)', () => {
   let app: INestApplication;
+  let http: ReturnType<typeof request>;
+  let alice: { uid: string; token: string };
+  let bob: { uid: string; token: string };
+  const as = (user: { token: string }) => ({ Authorization: `Bearer ${user.token}` });
 
-  beforeEach(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
-
-    app = moduleFixture.createNestApplication();
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
     await app.init();
+    http = request(app.getHttpServer());
+    alice = await signUp('alice@example.com');
+    bob = await signUp('bob@example.com');
   });
 
-  it('/ (GET)', () => {
-    return request(app.getHttpServer())
-      .get('/')
-      .expect(200)
-      .expect('Hello World!');
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('serves a public health check in the envelope', async () => {
+    const res = await http.get('/health').expect(200);
+    expect(res.body).toEqual({ status: 200, code: 'HEALTHY', msg: 'OK', data: { status: 'ok' } });
+  });
+
+  describe('auth', () => {
+    it('rejects missing tokens', async () => {
+      const res = await http.get('/me').expect(401);
+      expect(res.body).toMatchObject({ status: 401, code: 'TOKEN_MISSING', data: null });
+    });
+
+    it('rejects invalid tokens', async () => {
+      const res = await http.get('/trees').set({ Authorization: 'Bearer nonsense' }).expect(401);
+      expect(res.body.code).toBe('TOKEN_INVALID');
+    });
+  });
+
+  describe('profile', () => {
+    it('creates the profile on sync and lets the user edit it', async () => {
+      const synced = await http.post('/me/sync').set(as(alice)).expect(200);
+      expect(synced.body.data).toMatchObject({ uid: alice.uid, email: 'alice@example.com' });
+
+      const updated = await http
+        .patch('/me')
+        .set(as(alice))
+        .send({ displayName: 'Alice' })
+        .expect(200);
+      expect(updated.body.data.displayName).toBe('Alice');
+
+      // A later sync keeps the edited name.
+      const again = await http.post('/me/sync').set(as(alice)).expect(200);
+      expect(again.body.data.displayName).toBe('Alice');
+    });
+
+    it('refuses fields that are not editable', async () => {
+      const res = await http
+        .patch('/me')
+        .set(as(alice))
+        .send({ email: 'x@example.com' })
+        .expect(400);
+      expect(res.body.code).toBe('VALIDATION_FAILED');
+    });
+  });
+
+  describe('trees, links, public page and analytics', () => {
+    let treeId: string;
+    let linkIds: string[];
+
+    it('creates a tree with a lowercased unique name', async () => {
+      const res = await http.post('/trees').set(as(alice)).send({ name: 'Alice' }).expect(201);
+      expect(res.body).toMatchObject({ status: 201, code: 'TREE_CREATED' });
+      expect(res.body.data).toMatchObject({ name: 'alice', title: 'alice', linkCount: 0 });
+      treeId = res.body.data.id;
+
+      const dup = await http.post('/trees').set(as(bob)).send({ name: 'alice' }).expect(409);
+      expect(dup.body.code).toBe('TREE_NAME_TAKEN');
+    });
+
+    it('validates names', async () => {
+      await http.post('/trees').set(as(alice)).send({ name: 'api' }).expect(400);
+      await http.post('/trees').set(as(alice)).send({ name: 'a b' }).expect(400);
+      await http.post('/trees').set(as(alice)).send({ name: 'ok-name', ownerUid: 'x' }).expect(400);
+    });
+
+    it('reports name availability publicly', async () => {
+      const taken = await http.get('/trees/names/alice/available').expect(200);
+      expect(taken.body.data).toEqual({ name: 'alice', available: false, reason: 'taken' });
+      const free = await http.get('/trees/names/someone-else/available').expect(200);
+      expect(free.body.data.available).toBe(true);
+    });
+
+    it("blocks access to another user's tree", async () => {
+      await http.get(`/trees/${treeId}`).set(as(bob)).expect(403);
+      await http.delete(`/trees/${treeId}`).set(as(bob)).expect(403);
+      await http
+        .post(`/trees/${treeId}/links`)
+        .set(as(bob))
+        .send({ title: 'x', url: 'https://example.com' })
+        .expect(403);
+      const list = await http.get('/trees').set(as(bob)).expect(200);
+      expect(list.body.data).toEqual([]);
+    });
+
+    it('adds links at the end and rejects unsafe URLs', async () => {
+      linkIds = [];
+      for (const [title, url] of [
+        ['One', 'https://one.example.com'],
+        ['Two', 'https://two.example.com'],
+        ['Three', 'https://three.example.com'],
+      ]) {
+        const res = await http.post(`/trees/${treeId}/links`).set(as(alice)).send({ title, url }).expect(201);
+        linkIds.push(res.body.data.id);
+      }
+      await http
+        .post(`/trees/${treeId}/links`)
+        .set(as(alice))
+        .send({ title: 'Bad', url: 'javascript:alert(1)' })
+        .expect(400);
+
+      const tree = await http.get(`/trees/${treeId}`).set(as(alice)).expect(200);
+      expect(tree.body.data.linkCount).toBe(3);
+    });
+
+    it('reorders and disables links', async () => {
+      const [one, two, three] = linkIds;
+      const res = await http
+        .put(`/trees/${treeId}/links/order`)
+        .set(as(alice))
+        .send({ ids: [three, one, two] })
+        .expect(200);
+      expect(res.body.data.map((l: { title: string }) => l.title)).toEqual(['Three', 'One', 'Two']);
+
+      await http
+        .put(`/trees/${treeId}/links/order`)
+        .set(as(alice))
+        .send({ ids: [three, one] })
+        .expect(400);
+
+      await http.patch(`/trees/${treeId}/links/${one}`).set(as(alice)).send({ enabled: false }).expect(200);
+    });
+
+    it('saves profile and theme', async () => {
+      const res = await http
+        .patch(`/trees/${treeId}`)
+        .set(as(alice))
+        .send({
+          title: 'Alice Links',
+          bio: 'Hello',
+          socials: { github: 'https://github.com/alice', x: '' },
+          theme: { preset: 'midnight', buttonStyle: 'pill', fontFamily: 'serif', accent: '#ff8800' },
+        })
+        .expect(200);
+      expect(res.body.data).toMatchObject({
+        title: 'Alice Links',
+        socials: { github: 'https://github.com/alice' },
+        theme: { preset: 'midnight', accent: '#ff8800', background: null },
+      });
+
+      await http
+        .patch(`/trees/${treeId}`)
+        .set(as(alice))
+        .send({ theme: { preset: 'neon', buttonStyle: 'pill', fontFamily: 'serif' } })
+        .expect(400);
+    });
+
+    it('serves the public page with enabled links only, in order', async () => {
+      const res = await http.get('/public/trees/ALICE').expect(200);
+      expect(res.body.data.tree).toMatchObject({ name: 'alice', title: 'Alice Links' });
+      expect(res.body.data.tree.ownerUid).toBeUndefined();
+      expect(res.body.data.links.map((l: { title: string }) => l.title)).toEqual(['Three', 'Two']);
+    });
+
+    it('treats injection-style names as unknown', async () => {
+      const res = await http.get(`/public/trees/${encodeURIComponent("alice' or '1'='1")}`).expect(404);
+      expect(res.body.code).toBe('TREE_NOT_FOUND');
+    });
+
+    it('counts views and clicks and redirects', async () => {
+      const [one, two] = linkIds;
+      await http.post('/public/trees/alice/view').expect(202);
+
+      const redirect = await http.get(`/r/${treeId}/${two}`).expect(302);
+      expect(redirect.headers.location).toBe('https://two.example.com');
+
+      await http.get(`/r/${treeId}/${one}`).expect(404); // disabled
+      await http.get(`/r/${treeId}/does-not-exist`).expect(404);
+
+      const stats = await http.get(`/trees/${treeId}/analytics?days=7`).set(as(alice)).expect(200);
+      expect(stats.body.data.totals).toEqual({ views: 1, clicks: 1 });
+      expect(stats.body.data.period).toEqual({ views: 1, clicks: 1 });
+      expect(stats.body.data.daily).toHaveLength(7);
+      expect(stats.body.data.links[0]).toMatchObject({ id: two, clicks: 1 });
+
+      await http.get(`/trees/${treeId}/analytics`).set(as(bob)).expect(403);
+    });
+
+    it('renames, freeing the old name', async () => {
+      await http.patch(`/trees/${treeId}`).set(as(alice)).send({ name: 'alice-new' }).expect(200);
+      await http.get('/public/trees/alice').expect(404);
+      await http.get('/public/trees/alice-new').expect(200);
+      const free = await http.get('/trees/names/alice/available').expect(200);
+      expect(free.body.data.available).toBe(true);
+    });
+
+    it('deletes a tree with its links', async () => {
+      await http.delete(`/trees/${treeId}`).set(as(alice)).expect(200);
+      await http.get('/public/trees/alice-new').expect(404);
+      await http.get(`/trees/${treeId}`).set(as(alice)).expect(404);
+      const links = await getDb(initFirebaseApp()).collection(`trees/${treeId}/links`).get();
+      expect(links.empty).toBe(true);
+    });
+  });
+
+  describe('limits and edge cases', () => {
+    let carol: { uid: string; token: string };
+    let treeId: string;
+
+    beforeAll(async () => {
+      carol = await signUp('carol@example.com');
+    });
+
+    it('404s for a profile that was never synced, then clears the photo', async () => {
+      const missing = await http.get('/me').set(as(carol)).expect(404);
+      expect(missing.body.code).toBe('USER_NOT_FOUND');
+      await http.patch('/me').set(as(carol)).send({ displayName: 'Carol' }).expect(404);
+      await http.post('/me/sync').set(as(carol)).expect(200);
+      await http.patch('/me').set(as(carol)).send({ photoURL: 'https://img.example.com/c.png' }).expect(200);
+      const cleared = await http.patch('/me').set(as(carol)).send({ photoURL: null }).expect(200);
+      expect(cleared.body.data.photoURL).toBeNull();
+      await http.patch('/me').set(as(carol)).send({ displayName: '   ' }).expect(400);
+    });
+
+    it('limits a user to 10 trees', async () => {
+      for (let i = 0; i < 10; i++) {
+        const res = await http.post('/trees').set(as(carol)).send({ name: `carol-${i}` }).expect(201);
+        if (i === 0) treeId = res.body.data.id;
+      }
+      const res = await http.post('/trees').set(as(carol)).send({ name: 'carol-10' }).expect(400);
+      expect(res.body.code).toBe('TREE_LIMIT_REACHED');
+      const list = await http.get('/trees').set(as(carol)).expect(200);
+      expect(list.body.data).toHaveLength(10);
+    });
+
+    it('limits a tree to 100 links', async () => {
+      for (let i = 0; i < 100; i++) {
+        await http
+          .post(`/trees/${treeId}/links`)
+          .set(as(carol))
+          .send({ title: `L${i}`, url: `https://l${i}.example.com` })
+          .expect(201);
+      }
+      const res = await http
+        .post(`/trees/${treeId}/links`)
+        .set(as(carol))
+        .send({ title: 'one too many', url: 'https://x.example.com' })
+        .expect(400);
+      expect(res.body.code).toBe('LINK_LIMIT_REACHED');
+      const links = await http.get(`/trees/${treeId}/links`).set(as(carol)).expect(200);
+      expect(links.body.data.map((l: { position: number }) => l.position)).toEqual([...Array(100).keys()]);
+    });
+
+    it('404s for missing links and trees', async () => {
+      await http.patch(`/trees/${treeId}/links/nope`).set(as(carol)).send({ enabled: false }).expect(404);
+      await http.delete(`/trees/${treeId}/links/nope`).set(as(carol)).expect(404);
+      await http.get('/trees/doesnotexist').set(as(carol)).expect(404);
+      await http.get('/trees/doesnotexist/links').set(as(carol)).expect(404);
+      await http.get('/trees/doesnotexist/analytics').set(as(carol)).expect(404);
+    });
+
+    it('validates link and tree fields', async () => {
+      const bad = [
+        { title: '', url: 'https://a.example.com' },
+        { title: 'x'.repeat(81), url: 'https://a.example.com' },
+        { title: 'ok', url: 'ftp://a.example.com' },
+        { title: 'ok', url: 'https://localhost' },
+        { title: 'ok', url: 'https://a.example.com', enabled: 'yes' },
+      ];
+      for (const body of bad) {
+        await http.patch(`/trees/${treeId}/links/x`).set(as(carol)).send(body).expect(400);
+      }
+      await http.patch(`/trees/${treeId}`).set(as(carol)).send({ bio: 'b'.repeat(301) }).expect(400);
+      await http.patch(`/trees/${treeId}`).set(as(carol)).send({ socials: { myspace: 'https://m.example.com' } }).expect(400);
+      await http.patch(`/trees/${treeId}`).set(as(carol)).send({ theme: { preset: 'ocean' } }).expect(400);
+      await http
+        .patch(`/trees/${treeId}`)
+        .set(as(carol))
+        .send({ theme: { preset: 'ocean', buttonStyle: 'pill', fontFamily: 'mono', accent: 'red' } })
+        .expect(400);
+      await http.put(`/trees/${treeId}/links/order`).set(as(carol)).send({ ids: 'abc' }).expect(400);
+      await http.get(`/trees/${treeId}/analytics?days=abc`).set(as(carol)).expect(400);
+    });
+
+    it('clamps the analytics range', async () => {
+      const big = await http.get(`/trees/${treeId}/analytics?days=1000`).set(as(carol)).expect(200);
+      expect(big.body.data.daily).toHaveLength(90);
+      const small = await http.get(`/trees/${treeId}/analytics?days=0`).set(as(carol)).expect(200);
+      expect(small.body.data.daily).toHaveLength(1);
+    });
+
+    it('rate-limits view counting per IP', async () => {
+      let status = 0;
+      for (let i = 0; i < 35 && status !== 429; i++) {
+        status = (await http.post('/public/trees/carol-0/view')).status;
+      }
+      expect(status).toBe(429);
+      const res = await http.post('/public/trees/carol-0/view').expect(429);
+      expect(res.body.code).toBe('TOO_MANY_REQUESTS');
+    });
+  });
+
+  describe('auth user migration', () => {
+    it('creates missing profiles, clears the legacy claim and is idempotent', async () => {
+      const auth = getAuth(initFirebaseApp());
+      const legacy = await auth.createUser({ email: 'legacy@example.com', displayName: 'Legacy' });
+      await auth.setCustomUserClaims(legacy.uid, { id: 42, role: 'admin' });
+      const quiet = () => undefined;
+
+      const dry = await migrateAuthUsers(true, quiet);
+      expect(dry.claimsCleared).toBe(1);
+      expect((await getDb(initFirebaseApp()).doc(`users/${legacy.uid}`).get()).exists).toBe(false);
+
+      const applied = await migrateAuthUsers(false, quiet);
+      expect(applied.created).toBeGreaterThanOrEqual(1); // legacy and bob (alice synced earlier)
+      const profile = await getDb(initFirebaseApp()).doc(`users/${legacy.uid}`).get();
+      expect(profile.data()).toMatchObject({ displayName: 'Legacy', email: 'legacy@example.com' });
+      expect((await auth.getUser(legacy.uid)).customClaims).toEqual({ role: 'admin' });
+
+      const again = await migrateAuthUsers(false, quiet);
+      expect(again).toMatchObject({ created: 0, claimsCleared: 0 });
+    });
   });
 });
