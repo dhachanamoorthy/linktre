@@ -86,11 +86,51 @@ gcloud run services update linkpost-api --region REGION --min-instances 1
 One always-warm instance costs a few dollars a month (idle instances are billed at a lower rate).
 Worth it before you promote the site: the public page calls the API for every page it renders.
 
-## Updating
+## Automatic deploys
 
-Run the same `gcloud run deploy ... --source .` again, or connect the GitHub repo in the Cloud Run
-console (Set up continuous deployment) to deploy on every push to `master`. Environment variables
-and the service account are kept between deploys; `--set-env-vars` only if you want to change them.
+`.github/workflows/api.yml` tests every pull request. A push to `master` runs the same tests, builds the
+image, deploys it without traffic, checks `/health` and Firestore on it, and only then sends it traffic.
+If any step fails, the version that was running keeps running. Rules and indexes are not deployed by it.
+
+GitHub signs in with Workload Identity Federation, so there is no key to store. One-time setup:
+
+```bash
+PROJECT=link-tre; NUMBER=698172450367; REGION=us-central1
+REPO_ID=445265775        # gh api repos/OWNER/linktre -q .id
+DEPLOYER=github-deployer@$PROJECT.iam.gserviceaccount.com
+
+gcloud services enable sts.googleapis.com iamcredentials.googleapis.com --project $PROJECT
+
+# Trust GitHub's tokens, but only for this repository's master branch
+gcloud iam workload-identity-pools create github --location global --project $PROJECT
+gcloud iam workload-identity-pools providers create-oidc linktre --project $PROJECT \
+  --location global --workload-identity-pool github \
+  --issuer-uri https://token.actions.githubusercontent.com \
+  --attribute-mapping "google.subject=assertion.sub,attribute.repository_id=assertion.repository_id" \
+  --attribute-condition "assertion.repository_id=='$REPO_ID' && assertion.ref=='refs/heads/master'"
+
+# An identity limited to deploying this service
+gcloud iam service-accounts create github-deployer --display-name "GitHub deploys" --project $PROJECT
+gcloud iam service-accounts add-iam-policy-binding $DEPLOYER --project $PROJECT \
+  --role roles/iam.workloadIdentityUser \
+  --member "principalSet://iam.googleapis.com/projects/$NUMBER/locations/global/workloadIdentityPools/github/attribute.repository_id/$REPO_ID"
+gcloud artifacts repositories add-iam-policy-binding cloud-run-source-deploy --project $PROJECT \
+  --location $REGION --member "serviceAccount:$DEPLOYER" --role roles/artifactregistry.writer
+gcloud run services add-iam-policy-binding linkpost-api --project $PROJECT \
+  --region $REGION --member "serviceAccount:$DEPLOYER" --role roles/run.developer
+gcloud iam service-accounts add-iam-policy-binding linkpost-api@$PROJECT.iam.gserviceaccount.com \
+  --project $PROJECT --member "serviceAccount:$DEPLOYER" --role roles/iam.serviceAccountUser
+```
+
+Roll back by sending traffic to an earlier revision. The next deploy moves traffic to the latest again.
+
+```bash
+gcloud run revisions list --service linkpost-api --region REGION
+gcloud run services update-traffic linkpost-api --region REGION --to-revisions REVISION=100
+```
+
+To deploy by hand, run the command in step 4 again. To change a variable, use
+`gcloud run services update linkpost-api --region REGION --update-env-vars NAME=value`.
 
 ## Rules, indexes and the user migration
 
