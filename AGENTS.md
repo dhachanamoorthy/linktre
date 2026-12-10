@@ -31,9 +31,14 @@ npm run test:e2e       # starts Auth + Firestore emulators, runs test/app.e2e-sp
 npm run check:all      # every check in all three repos, including the browser e2e tests
 npm run emulators      # Auth, Firestore, Storage emulators + UI on :4000 for local dev
 npm run migrate:users -- --dry-run   # see "Migrating auth users"
+npm run seed           # fill the running dev emulators with demo users, pages and analytics
 ```
 
 The emulators need **Java 21+**. The test scripts find one through `JAVA_HOME` or Homebrew's `openjdk*`, even when the default `java` is older. `npm run emulators` doesn't; for it, put a newer JDK first on the PATH, e.g. `PATH="/opt/homebrew/opt/openjdk@27/bin:$PATH" npm run emulators`.
+
+## Demo data
+
+With `npm run emulators` running, `npm run seed` (`src/scripts/seed-emulators.ts`, data in `seed-data.ts`) creates two users and four pages with 30 days of analytics: `demo@example.com` owns `demo-creator` (6 links, one hidden), `demo-shop` (no analytics) and `demo-hidden` (`hideFromSearch`); `other@example.com` owns `other-person`, for trying 403s. Password `password123`; phone sign-in with `+15555550100` / `+15555550101`, code from the emulator UI. Ids are fixed (`seed-demo-creator`, …), so re-running resets that data only. It refuses any non-local emulator host and ignores `PROJECT_ID` from `.env`. When the tree, link or analytics shape changes, update `seed-data.ts`; its spec checks the counters stay consistent.
 
 ## Configuration
 

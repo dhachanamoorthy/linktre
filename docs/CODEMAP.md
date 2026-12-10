@@ -36,6 +36,7 @@ Read this first to find where a change goes. Conventions are in [AGENTS.md](../A
 | Return a new error code | `throw new XException(coded('CODE', 'Message'))` (`common/errors.ts`) |
 | Count a new event | `analytics.dao.service.ts` (`recordView`/`recordClick` show the transaction pattern); daily docs are UTC (`common/time.ts`) |
 | Change Firestore access rules | `firestore.rules`, `storage.rules` (deploy separately, see AGENTS.md) |
+| Change the demo data | `src/scripts/seed-data.ts` (pure, unit-tested), `seed-emulators.ts` (writes to the emulators); keep in step with the data model |
 | Change CI or deploy | `.github/workflows/api.yml`, `Dockerfile`, `docs/deploy-cloud-run.md` |
 
 ## Shared building blocks (`src/common`, `src/firebase`)

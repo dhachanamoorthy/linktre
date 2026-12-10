@@ -24,6 +24,7 @@
     "test:e2e": "scripts/with-emulators.sh auth,firestore \"jest --config ./test/jest-e2e.json --runInBand\"",
     "emulators": "firebase emulators:start --only auth,firestore,storage --project demo-linktre",
     "migrate:users": "ts-node src/scripts/migrate-auth-users.ts",
+    "seed": "ts-node src/scripts/seed-emulators.ts",
     "check:all": "scripts/check-all.sh"
   },
   "dependencies": {
