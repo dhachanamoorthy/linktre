@@ -4,6 +4,8 @@ import {
   RESERVED_TREE_NAMES,
   TREE_NAME_PATTERN,
 } from '../module/tree/tree.constants';
+import { toIso } from '../common/time';
+import { isLive } from '../module/link/link.schedule';
 import { buildTree, configureEmulatorEnv, SEED_USERS } from './seed-data';
 
 const NOW = new Date('2026-06-15T12:00:00Z');
@@ -39,10 +41,21 @@ describe('seed data', () => {
     },
   );
 
-  it('is deterministic, never clicks a disabled link, and leaves new pages empty', () => {
+  it('is deterministic, never clicks a link that is not live, and leaves new pages empty', () => {
     const { owner, seed } = trees.find((t) => t.seed.name === 'demo-creator')!;
     expect(buildTree(owner, seed, NOW)).toEqual(buildTree(owner, seed, NOW));
     expect(buildTree(owner, seed, NOW).links.find((l) => !l.doc.enabled)?.doc.clicks).toBe(0);
+    // Links that are not live now (hidden, scheduled, expired) get no clicks in the fake history.
+    const live = (doc: (typeof built.links)[number]['doc']) =>
+      isLive({ enabled: doc.enabled, startsAt: toIso(doc.startsAt), endsAt: toIso(doc.endsAt) }, NOW);
+    const built = buildTree(owner, seed, NOW);
+    const notLive = built.links.filter((l) => !live(l.doc));
+    expect(notLive.map((l) => l.doc.title)).toEqual([
+      'Old podcast (hidden)',
+      'Summer launch (scheduled)',
+      'Spring sale (expired)',
+    ]);
+    for (const l of notLive) expect(l.doc.clicks).toBe(0);
     const shop = trees.find((t) => t.seed.name === 'demo-shop')!;
     expect(buildTree(shop.owner, shop.seed, NOW).daily).toEqual([]);
   });

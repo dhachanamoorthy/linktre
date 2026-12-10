@@ -9,6 +9,10 @@ export interface LinkDoc {
   /** Sort key, 0-based; rewritten by reorder. */
   position: number;
   clicks: number;
+  /** Shown from this moment on; null or missing = no start. See `isLive`. */
+  startsAt?: Timestamp | null;
+  /** Hidden from this moment on (exclusive); null or missing = no end. */
+  endsAt?: Timestamp | null;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -20,8 +24,13 @@ export interface Link {
   enabled: boolean;
   position: number;
   clicks: number;
+  /** ISO time the link starts showing on the public page; null = no start. */
+  startsAt: string | null;
+  /** ISO time the link stops showing (exclusive); null = no end. */
+  endsAt: string | null;
   createdAt: string | null;
   updatedAt: string | null;
 }
 
-export type LinkPatch = Partial<Pick<Link, 'title' | 'url' | 'enabled'>>;
+/** Writable link fields. For `startsAt`/`endsAt`, null clears the value. */
+export type LinkPatch = Partial<Pick<Link, 'title' | 'url' | 'enabled' | 'startsAt' | 'endsAt'>>;

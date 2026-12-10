@@ -11,19 +11,24 @@ const link = (id: string, position: number): Link => ({
   enabled: true,
   position,
   clicks: 0,
+  startsAt: null,
+  endsAt: null,
   createdAt: null,
   updatedAt: null,
 });
 
 describe('LinkService', () => {
   let trees: { getOwned: jest.Mock };
-  let dao: jest.Mocked<Pick<LinkDaoService, 'list' | 'create' | 'update' | 'delete' | 'reorder'>>;
+  let dao: jest.Mocked<
+    Pick<LinkDaoService, 'list' | 'findById' | 'create' | 'update' | 'delete' | 'reorder'>
+  >;
   let service: LinkService;
 
   beforeEach(() => {
     trees = { getOwned: jest.fn().mockResolvedValue({ id: 't1' }) };
     dao = {
       list: jest.fn().mockResolvedValue([link('a', 0), link('b', 1), link('c', 2)]),
+      findById: jest.fn().mockResolvedValue(link('a', 0)),
       create: jest.fn(),
       update: jest.fn(),
       delete: jest.fn(),
@@ -44,12 +49,92 @@ describe('LinkService', () => {
       title: 'Site',
       url: 'https://example.com',
       enabled: true,
+      startsAt: null,
+      endsAt: null,
     });
   });
 
   it('only sends the fields that changed', async () => {
     await service.update('alice', 't1', 'a', { enabled: false });
     expect(dao.update).toHaveBeenCalledWith('t1', 'a', { enabled: false });
+    expect(dao.findById).not.toHaveBeenCalled();
+  });
+
+  describe('schedule', () => {
+    const START = '2026-07-01T09:00:00.000Z';
+    const END = '2026-07-08T09:00:00.000Z';
+    const invalid = { response: expect.objectContaining({ code: 'INVALID_SCHEDULE' }) };
+
+    it('creates a link with a valid window', async () => {
+      await service.create('alice', 't1', { title: 'Sale', url: 'https://x.example.com', startsAt: START, endsAt: END });
+      expect(dao.create).toHaveBeenCalledWith('t1', expect.objectContaining({ startsAt: START, endsAt: END }));
+    });
+
+    it('allows an end time in the past', async () => {
+      await service.create('alice', 't1', { title: 'Old', url: 'https://x.example.com', endsAt: '2000-01-01T00:00:00Z' });
+      expect(dao.create).toHaveBeenCalled();
+    });
+
+    it.each([
+      [END, START],
+      [START, START],
+    ])('rejects starts %s, ends %s on create', async (startsAt, endsAt) => {
+      await expect(
+        service.create('alice', 't1', { title: 'Sale', url: 'https://x.example.com', startsAt, endsAt }),
+      ).rejects.toMatchObject(invalid);
+      expect(dao.create).not.toHaveBeenCalled();
+    });
+
+    it('checks ownership before validating the schedule', async () => {
+      trees.getOwned.mockRejectedValue(new ForbiddenException());
+      await expect(
+        service.update('bob', 't1', 'a', { startsAt: END, endsAt: START }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('validates a full patch without reading the stored link', async () => {
+      await service.update('alice', 't1', 'a', { startsAt: START, endsAt: END });
+      expect(dao.findById).not.toHaveBeenCalled();
+      expect(dao.update).toHaveBeenCalledWith('t1', 'a', { startsAt: START, endsAt: END });
+
+      await expect(service.update('alice', 't1', 'a', { startsAt: END, endsAt: START })).rejects.toMatchObject(
+        invalid,
+      );
+    });
+
+    it('validates the stored link merged with the patch', async () => {
+      dao.findById.mockResolvedValue({ ...link('a', 0), startsAt: START, endsAt: END });
+      // A new end before the stored start.
+      await expect(
+        service.update('alice', 't1', 'a', { endsAt: '2026-06-30T00:00:00.000Z' }),
+      ).rejects.toMatchObject(invalid);
+      // A new start after the stored end.
+      await expect(
+        service.update('alice', 't1', 'a', { startsAt: '2026-07-09T00:00:00.000Z' }),
+      ).rejects.toMatchObject(invalid);
+      expect(dao.update).not.toHaveBeenCalled();
+
+      await service.update('alice', 't1', 'a', { endsAt: '2026-07-02T00:00:00.000Z' });
+      expect(dao.findById).toHaveBeenCalledWith('t1', 'a');
+      expect(dao.update).toHaveBeenCalledWith('t1', 'a', { endsAt: '2026-07-02T00:00:00.000Z' });
+    });
+
+    it('clears a time with null, which never conflicts', async () => {
+      dao.findById.mockResolvedValue({ ...link('a', 0), startsAt: START, endsAt: END });
+      await service.update('alice', 't1', 'a', { startsAt: null, endsAt: null });
+      expect(dao.update).toHaveBeenCalledWith('t1', 'a', { startsAt: null, endsAt: null });
+
+      // Clearing the end and moving the start past the old end is fine together.
+      await service.update('alice', 't1', 'a', { startsAt: '2026-08-01T00:00:00.000Z', endsAt: null });
+      expect(dao.update).toHaveBeenLastCalledWith('t1', 'a', { startsAt: '2026-08-01T00:00:00.000Z', endsAt: null });
+      expect(dao.findById).not.toHaveBeenCalled();
+    });
+
+    it('leaves a missing link to the DAO, which 404s', async () => {
+      dao.findById.mockResolvedValue(null);
+      await service.update('alice', 't1', 'nope', { startsAt: START });
+      expect(dao.update).toHaveBeenCalledWith('t1', 'nope', { startsAt: START });
+    });
   });
 
   describe('reorder', () => {

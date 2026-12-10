@@ -22,16 +22,24 @@ const tree: Tree = {
   createdAt: null,
   updatedAt: null,
 };
-const link = (id: string, enabled: boolean, url = `https://${id}.example.com`): Link => ({
+const link = (
+  id: string,
+  enabled: boolean,
+  url = `https://${id}.example.com`,
+  schedule: Pick<Link, 'startsAt' | 'endsAt'> = { startsAt: null, endsAt: null },
+): Link => ({
   id,
   title: id,
   url,
   enabled,
   position: 0,
   clicks: 9,
+  ...schedule,
   createdAt: null,
   updatedAt: null,
 });
+
+const NOW = new Date('2026-06-15T12:00:00.000Z');
 
 describe('PublicService', () => {
   let trees: { findIdByName: jest.Mock; findById: jest.Mock; listIndexable: jest.Mock };
@@ -55,6 +63,10 @@ describe('PublicService', () => {
       links as unknown as LinkDaoService,
       analytics as unknown as AnalyticsDaoService,
     );
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
   });
 
   describe('sitemap', () => {
@@ -83,6 +95,37 @@ describe('PublicService', () => {
         { id: 'a', title: 'a', url: 'https://a.example.com' },
         { id: 'c', title: 'c', url: 'https://c.example.com' },
       ]);
+    });
+
+    describe('scheduled links', () => {
+      const scheduled = [
+        link('always', true),
+        link('window', true, undefined, { startsAt: '2026-06-15T10:00:00.000Z', endsAt: '2026-06-15T14:00:00.000Z' }),
+        link('from-noon', true, undefined, { startsAt: '2026-06-15T12:00:00.000Z', endsAt: null }),
+        link('until-noon', true, undefined, { startsAt: null, endsAt: '2026-06-15T12:00:00.000Z' }),
+        link('off-in-window', false, undefined, { startsAt: '2026-06-15T10:00:00.000Z', endsAt: null }),
+      ];
+      const visibleAt = async (iso: string) => {
+        jest.useFakeTimers({ now: new Date(iso), doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+        links.list.mockResolvedValue(scheduled);
+        return (await service.getTree('alice')).links.map((l) => l.id);
+      };
+
+      it.each([
+        ['before every window', '2026-06-15T09:00:00.000Z', ['always', 'until-noon']],
+        ['inside the window, before noon', '2026-06-15T11:59:59.999Z', ['always', 'window', 'until-noon']],
+        ['at noon: start inclusive, end exclusive', '2026-06-15T12:00:00.000Z', ['always', 'window', 'from-noon']],
+        ['after the window', '2026-06-15T14:00:00.000Z', ['always', 'from-noon']],
+      ])('%s', async (_label, at, expected) => {
+        await expect(visibleAt(at)).resolves.toEqual(expected);
+      });
+
+      it('keeps the schedule out of the public payload', async () => {
+        jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+        links.list.mockResolvedValue(scheduled);
+        const res = await service.getTree('alice');
+        expect(res.links[1]).toEqual({ id: 'window', title: 'window', url: 'https://window.example.com' });
+      });
     });
 
     it.each(['ab', 'a/b', '..', "x' OR 1=1 --", 'name.with.dots', ''])(
@@ -125,6 +168,26 @@ describe('PublicService', () => {
       links.findById.mockResolvedValue(found);
       await expect(service.resolveClick('tree1', 'a')).rejects.toBeInstanceOf(NotFoundException);
       expect(analytics.recordClick).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['before its start', { startsAt: '2026-06-15T13:00:00.000Z', endsAt: null }],
+      ['after its end', { startsAt: null, endsAt: '2026-06-15T11:00:00.000Z' }],
+    ])('404s for a link %s, like a disabled one', async (_label, schedule) => {
+      jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+      links.findById.mockResolvedValue(link('a', true, undefined, schedule));
+      await expect(service.resolveClick('tree1', 'a')).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'LINK_NOT_FOUND' }),
+      });
+      expect(analytics.recordClick).not.toHaveBeenCalled();
+    });
+
+    it('redirects inside the window', async () => {
+      jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+      links.findById.mockResolvedValue(
+        link('a', true, undefined, { startsAt: '2026-06-15T11:00:00.000Z', endsAt: '2026-06-15T13:00:00.000Z' }),
+      );
+      await expect(service.resolveClick('tree1', 'a')).resolves.toBe('https://a.example.com');
     });
 
     it('rejects malformed ids without a lookup', async () => {

@@ -13,6 +13,9 @@ interface SeedLink {
   title: string;
   url: string;
   enabled?: boolean;
+  /** Schedule, in days from the seed time (negative = in the past). */
+  startsInDays?: number;
+  endsInDays?: number;
   /** Relative popularity; drives the fake click counts. */
   weight: number;
 }
@@ -70,6 +73,22 @@ export const SEED_USERS: SeedUser[] = [
             weight: 0,
           },
           { title: 'Press kit', url: 'https://example.com/press', weight: 1 },
+          // Scheduled: hidden from the public page until then; the dashboard shows "Scheduled".
+          {
+            title: 'Summer launch (scheduled)',
+            url: 'https://example.com/launch',
+            startsInDays: 7,
+            endsInDays: 21,
+            weight: 0,
+          },
+          // Ended: hidden from the public page; the dashboard shows "Expired".
+          {
+            title: 'Spring sale (expired)',
+            url: 'https://example.com/sale',
+            startsInDays: -20,
+            endsInDays: -2,
+            weight: 0,
+          },
         ],
       },
       {
@@ -138,6 +157,8 @@ export function buildTree(owner: SeedUser, seed: SeedTree, now: Date = new Date(
   const rand = mulberry32([...seed.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7));
   const created = Timestamp.fromDate(new Date(now.getTime() - ANALYTICS_DAYS * 86_400_000));
   const stamp = Timestamp.fromDate(now);
+  const inDays = (days: number | undefined) =>
+    days === undefined ? null : Timestamp.fromDate(new Date(now.getTime() + days * 86_400_000));
 
   const links = seed.links.map((l, position) => ({
     id: `${seed.id}-link-${position + 1}`,
@@ -148,6 +169,8 @@ export function buildTree(owner: SeedUser, seed: SeedTree, now: Date = new Date(
       enabled: l.enabled !== false,
       position,
       clicks: 0,
+      startsAt: inDays(l.startsInDays),
+      endsAt: inDays(l.endsInDays),
       createdAt: created,
       updatedAt: stamp,
     } satisfies LinkDoc,

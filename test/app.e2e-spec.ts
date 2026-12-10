@@ -264,6 +264,133 @@ describe('Linkpost API (e2e)', () => {
     });
   });
 
+  describe('link scheduling', () => {
+    let dave: { uid: string; token: string };
+    let treeId: string;
+    let linkId: string;
+    const HOUR = 3_600_000;
+    const at = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
+    const publicTitles = async () =>
+      ((await http.get('/public/trees/dave-sched').expect(200)).body.data.links as { title: string }[]).map(
+        (l) => l.title,
+      );
+
+    beforeAll(async () => {
+      dave = await signUp('dave@example.com');
+      treeId = (await http.post('/trees').set(as(dave)).send({ name: 'dave-sched' }).expect(201)).body.data.id;
+      await http.post(`/trees/${treeId}/links`).set(as(dave)).send({ title: 'Always', url: 'https://always.example.com' }).expect(201);
+    });
+
+    it('requires a token and ownership to set a schedule', async () => {
+      const startsAt = at(HOUR);
+      await http.post(`/trees/${treeId}/links`).send({ title: 'x', url: 'https://x.example.com', startsAt }).expect(401);
+      const forbidden = await http
+        .post(`/trees/${treeId}/links`)
+        .set(as(bob))
+        .send({ title: 'x', url: 'https://x.example.com', startsAt })
+        .expect(403);
+      expect(forbidden.body.code).toBe('TREE_FORBIDDEN');
+    });
+
+    it('hides a link that has not started yet, on the page and in the redirect', async () => {
+      const startsAt = at(HOUR);
+      const res = await http
+        .post(`/trees/${treeId}/links`)
+        .set(as(dave))
+        .send({ title: 'Launch', url: 'https://launch.example.com', startsAt })
+        .expect(201);
+      linkId = res.body.data.id;
+      expect(res.body.data).toMatchObject({ enabled: true, startsAt, endsAt: null });
+
+      // The owner still sees it, with the schedule.
+      const list = await http.get(`/trees/${treeId}/links`).set(as(dave)).expect(200);
+      expect(list.body.data[1]).toMatchObject({ id: linkId, startsAt, endsAt: null });
+
+      expect(await publicTitles()).toEqual(['Always']);
+      const out = await http.get(`/r/${treeId}/${linkId}`).expect(404);
+      expect(out.body.code).toBe('LINK_NOT_FOUND');
+
+      // 401 and 403 for changing a schedule.
+      await http.patch(`/trees/${treeId}/links/${linkId}`).send({ startsAt: null }).expect(401);
+      await http.patch(`/trees/${treeId}/links/${linkId}`).set(as(bob)).send({ startsAt: null }).expect(403);
+    });
+
+    it('shows it once the start is cleared with null', async () => {
+      const res = await http
+        .patch(`/trees/${treeId}/links/${linkId}`)
+        .set(as(dave))
+        .send({ startsAt: null })
+        .expect(200);
+      expect(res.body.data).toMatchObject({ startsAt: null, endsAt: null });
+      expect(await publicTitles()).toEqual(['Always', 'Launch']);
+      const ok = await http.get(`/r/${treeId}/${linkId}`).expect(302);
+      expect(ok.headers.location).toBe('https://launch.example.com');
+    });
+
+    it('accepts a live window and an end time in the past, which hides the link', async () => {
+      const live = await http
+        .patch(`/trees/${treeId}/links/${linkId}`)
+        .set(as(dave))
+        .send({ startsAt: at(-HOUR), endsAt: at(HOUR) })
+        .expect(200);
+      expect(live.body.data.endsAt).toEqual(expect.any(String));
+      expect(await publicTitles()).toEqual(['Always', 'Launch']);
+
+      // Only endsAt changes; the stored start (an hour ago) is still before it.
+      await http
+        .patch(`/trees/${treeId}/links/${linkId}`)
+        .set(as(dave))
+        .send({ endsAt: at(-HOUR / 2) })
+        .expect(200);
+      expect(await publicTitles()).toEqual(['Always']);
+      await http.get(`/r/${treeId}/${linkId}`).expect(404);
+    });
+
+    it('rejects an end that is not after the start, including against the stored start', async () => {
+      const startsAt = at(HOUR);
+      const bad = await http
+        .post(`/trees/${treeId}/links`)
+        .set(as(dave))
+        .send({ title: 'Bad', url: 'https://bad.example.com', startsAt, endsAt: startsAt })
+        .expect(400);
+      expect(bad.body.code).toBe('INVALID_SCHEDULE');
+
+      // Stored start is an hour ago; an end two hours ago would come before it.
+      const merged = await http
+        .patch(`/trees/${treeId}/links/${linkId}`)
+        .set(as(dave))
+        .send({ endsAt: at(-2 * HOUR) })
+        .expect(400);
+      expect(merged.body.code).toBe('INVALID_SCHEDULE');
+
+      const links = await http.get(`/trees/${treeId}/links`).set(as(dave)).expect(200);
+      expect(links.body.data).toHaveLength(2);
+    });
+
+    it('validates the time format', async () => {
+      for (const startsAt of [
+        'tomorrow',
+        '2026-07-01',
+        '2026-07-01T09:00:00',
+        12345,
+        '0000-01-01T00:00:00Z',
+        '9999-12-31T23:00:00-05:00', // year 10000 in UTC
+      ]) {
+        const res = await http
+          .patch(`/trees/${treeId}/links/${linkId}`)
+          .set(as(dave))
+          .send({ startsAt })
+          .expect(400);
+        expect(res.body.code).toBe('VALIDATION_FAILED');
+      }
+      await http
+        .patch(`/trees/${treeId}/links/${linkId}`)
+        .set(as(dave))
+        .send({ startsAt: '2020-01-01T09:00:00+05:30' })
+        .expect(200);
+    });
+  });
+
   describe('limits and edge cases', () => {
     let carol: { uid: string; token: string };
     let treeId: string;

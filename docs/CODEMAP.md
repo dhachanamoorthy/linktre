@@ -19,7 +19,7 @@ Read this first to find where a change goes. Conventions are in [AGENTS.md](../A
 | `GET /trees`, `POST /trees` | yes | `module/tree/tree.controller.ts` | `TreeService.listForOwner`, `create` | `TreeDao.findByOwner`, `create` |
 | `GET/PATCH/DELETE /trees/:id` | yes | same | `getOwned`, `update`, `delete` | `findById`, `update`, `delete` |
 | `GET /trees/names/:name/available` | public | same | `checkName` | `findIdByName` |
-| `GET/POST /trees/:treeId/links`, `PATCH/DELETE …/:linkId`, `PUT …/links/order` | yes | `module/link/link.controller.ts` | `LinkService.list/create/update/delete/reorder` | `link.dao.service.ts` |
+| `GET/POST /trees/:treeId/links`, `PATCH/DELETE …/:linkId`, `PUT …/links/order` | yes | `module/link/link.controller.ts` | `LinkService.list/create/update/delete/reorder` (schedule check: `link.schedule.ts` `assertValidSchedule`) | `link.dao.service.ts` |
 | `GET /trees/:treeId/analytics?days=` | yes | `module/analytics/analytics.controller.ts` | `AnalyticsService.forTree` | `analytics.dao.service.ts` `dailySince` |
 | `GET /public/trees/:name`, `GET /public/sitemap`, `POST /public/trees/:name/view`, `GET /r/:treeId/:linkId` | public + throttled | `module/public/public.controller.ts` | `PublicService.getTree/sitemap/recordView/resolveClick` | tree, link, analytics DAOs |
 | `GET /`, `GET /health` | public | `module/health/health.controller.ts` | none | none |
@@ -37,6 +37,7 @@ Read this first to find where a change goes. Conventions are in [AGENTS.md](../A
 | Count a new event | `analytics.dao.service.ts` (`recordView`/`recordClick` show the transaction pattern); daily docs are UTC (`common/time.ts`) |
 | Change Firestore access rules | `firestore.rules`, `storage.rules` (deploy separately, see AGENTS.md) |
 | Change the demo data | `src/scripts/seed-data.ts` (pure, unit-tested), `seed-emulators.ts` (writes to the emulators); keep in step with the data model |
+| Change when a link is shown (schedule, enabled) | `module/link/link.schedule.ts` `isLive`, used by `PublicService.getTree` and `resolveClick`; the dashboard mirrors it in `linktre-app/src/lib/schedule.ts` |
 | Change CI or deploy | `.github/workflows/api.yml`, `Dockerfile`, `docs/deploy-cloud-run.md` |
 
 ## Shared building blocks (`src/common`, `src/firebase`)
@@ -52,6 +53,7 @@ Collections and fields: "Firestore data model" in AGENTS.md. Invariants that spa
 - Unique name: `treeNames/{name}` is claimed inside the transaction in `TreeDao.create`/`update`/`delete`.
 - `trees.linkCount` is kept by `LinkDao.create`/`delete` in the same transaction as the link; the 100-link cap is enforced there.
 - `trees.views`/`clicks` and `daily/{day}` are bumped together by `AnalyticsDao`.
+- A link is visible to visitors only when `isLive` (enabled and inside `startsAt`/`endsAt`); the public page and the `/r/` redirect must both use it.
 - Owner check: always `TreeService.getOwned(uid, treeId)` first.
 
 ## Tests
@@ -60,6 +62,7 @@ Collections and fields: "Firestore data model" in AGENTS.md. Invariants that spa
 |---|---|
 | `src/**/*.service.spec.ts` | rules, with the DAO mocked |
 | `src/common/*.spec.ts` | guard, envelope, time helpers |
+| `src/module/link/link.schedule.spec.ts` | `isLive`, schedule validation |
 | `test/app.e2e-spec.ts` | every route against the emulators |
 
 `npm run check:all` runs everything in this repo and the dashboard.

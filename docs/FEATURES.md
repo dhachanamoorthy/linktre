@@ -6,7 +6,6 @@ Candidates for Linkpost (API `linktre` + dashboard/public pages `linktre-app`). 
 
 | Feature | Why | Touches |
 |---|---|---|
-| Link scheduling (show from / until) | Launches, limited offers | link fields `startsAt`, `endsAt`; filter in `PublicService.getTree`; editor date pickers |
 | Link thumbnails / emoji icons | More visual pages | link `icon`; `LinksPanel`, `PublicPage` |
 | Section headers and dividers (link `type`) | Group links | link `type`; DTO, `PublicPage` |
 | Copy-to-clipboard and "open page" buttons | Convenience | `ShareDialog` |
@@ -56,6 +55,10 @@ Candidates for Linkpost (API `linktre` + dashboard/public pages `linktre-app`). 
 | Component tests for the dashboard | Known gap | Vitest + Testing Library |
 | Error monitoring and structured logs | Operate in production | Sentry or Cloud Logging |
 | Image moderation / resizing on upload | Abuse and speed | Storage trigger |
+
+## Shipped
+
+- Link scheduling (show from / until): link `startsAt`/`endsAt`, evaluated at read time by `isLive` (`link.schedule.ts`) for the public page and `/r/`; dashboard schedule dialog and status chips.
 
 ## Making the repos AI-agent friendly
 
