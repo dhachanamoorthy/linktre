@@ -14,8 +14,6 @@
       "Bash(git log*)"
     ],
     "deny": [
-      "Bash(git push*)",
-      "Bash(git merge*)",
       "Bash(firebase deploy*)",
       "Bash(npx firebase deploy*)",
       "Bash(gcloud run deploy*)",
