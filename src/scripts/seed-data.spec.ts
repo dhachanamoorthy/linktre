@@ -1,0 +1,67 @@
+import {
+  MAX_LINKS_PER_TREE,
+  MAX_TREES_PER_USER,
+  RESERVED_TREE_NAMES,
+  TREE_NAME_PATTERN,
+} from '../module/tree/tree.constants';
+import { buildTree, configureEmulatorEnv, SEED_USERS } from './seed-data';
+
+const NOW = new Date('2026-06-15T12:00:00Z');
+
+describe('seed data', () => {
+  const trees = SEED_USERS.flatMap((u) => u.trees.map((t) => ({ owner: u, seed: t })));
+
+  it('uses valid, unique names and ids within the limits', () => {
+    const names = trees.map((t) => t.seed.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(new Set(trees.map((t) => t.seed.id)).size).toBe(trees.length);
+    for (const n of names) {
+      expect(n).toMatch(TREE_NAME_PATTERN);
+      expect(RESERVED_TREE_NAMES.has(n)).toBe(false);
+    }
+    for (const u of SEED_USERS) expect(u.trees.length).toBeLessThanOrEqual(MAX_TREES_PER_USER);
+    for (const t of trees) expect(t.seed.links.length).toBeLessThanOrEqual(MAX_LINKS_PER_TREE);
+  });
+
+  it.each(trees.map((t) => [t.seed.name, t] as const))(
+    '%s keeps the counters consistent',
+    (_n, { owner, seed }) => {
+      const { tree, links, daily } = buildTree(owner, seed, NOW);
+      expect(tree.ownerUid).toBe(owner.uid);
+      expect(tree.linkCount).toBe(links.length);
+      expect(links.map((l) => l.doc.position)).toEqual(links.map((_l, i) => i));
+      expect(tree.views).toBe(daily.reduce((s, d) => s + (d.views ?? 0), 0));
+      expect(tree.clicks).toBe(daily.reduce((s, d) => s + (d.totalClicks ?? 0), 0));
+      expect(tree.clicks).toBe(links.reduce((s, l) => s + l.doc.clicks, 0));
+      for (const d of daily) {
+        expect(Object.values(d.clicks ?? {}).reduce((s, n) => s + n, 0)).toBe(d.totalClicks);
+      }
+    },
+  );
+
+  it('is deterministic, never clicks a disabled link, and leaves new pages empty', () => {
+    const { owner, seed } = trees.find((t) => t.seed.name === 'demo-creator')!;
+    expect(buildTree(owner, seed, NOW)).toEqual(buildTree(owner, seed, NOW));
+    expect(buildTree(owner, seed, NOW).links.find((l) => !l.doc.enabled)?.doc.clicks).toBe(0);
+    const shop = trees.find((t) => t.seed.name === 'demo-shop')!;
+    expect(buildTree(shop.owner, shop.seed, NOW).daily).toEqual([]);
+  });
+});
+
+describe('configureEmulatorEnv', () => {
+  it('defaults to the local emulators', () => {
+    const env: NodeJS.ProcessEnv = { PROJECT_ID: 'prod-project' };
+    configureEmulatorEnv(env);
+    expect(env).toMatchObject({
+      FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080',
+      FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099',
+      GCLOUD_PROJECT: 'demo-linktre',
+    });
+  });
+
+  it('refuses a remote host', () => {
+    expect(() =>
+      configureEmulatorEnv({ FIRESTORE_EMULATOR_HOST: 'firestore.example.com:8080' }),
+    ).toThrow(/this machine/);
+  });
+});
