@@ -11,7 +11,7 @@ Three git repositories, checked out side by side:
 | Repo | Role | Stack | Default branch |
 |---|---|---|---|
 | `linktre` (this one) | REST API | NestJS 11, Firestore, Firebase Admin | `master` |
-| `../linktre-app` | Dashboard: sign in, manage trees, links, theme, analytics | Vite, React 19, MUI 9, TanStack Query | `development` |
+| `../linktre-app` | Dashboard: sign in, manage trees, links, theme, analytics | Vite, React 19, MUI 9, TanStack Query | `master` |
 | `../linktre-client` | Public page at `/<tree name>` | Next.js 16 (app router), Tailwind 4 | `master` |
 
 Domain: a **user** owns up to 10 **trees**; a tree has a unique public name and up to 100 **links**.
