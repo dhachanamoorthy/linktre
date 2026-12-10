@@ -8,7 +8,7 @@ cp .env.example .env    # service account, or the emulator lines
 npm run emulators       # optional: local Auth/Firestore/Storage (needs Java 21+)
 npm run start:dev       # http://localhost:8000, Swagger at /api
 npm test && npm run test:e2e
-npm run check:all   # all three repos: lint, typecheck, unit, build, API e2e, browser e2e
+npm run check:all   # both repos: lint, typecheck, unit, build, API e2e, browser e2e
 ```
 
 - API reference: [docs/api.md](docs/api.md)

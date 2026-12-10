@@ -25,6 +25,6 @@ services:
       - key: PROJECT_KEY
         sync: false
       # Dashboard and public site origins, comma-separated, https://, no trailing slash.
-      # e.g. https://link-tre-dev.netlify.app,https://linktre-client.vercel.app
+      # e.g. https://link-tre-dev.netlify.app,https://example.com
       - key: CORS_ORIGINS
         sync: false

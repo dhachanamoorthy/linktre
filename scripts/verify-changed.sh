@@ -13,9 +13,22 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 QUICK=false
 [[ "${1:-}" == "--quick" ]] && QUICK=true
 
+for repo in linktre linktre-app; do
+  if [[ ! -d "$ROOT/$repo/node_modules" ]]; then
+    echo "$ROOT/$repo (or its node_modules) is missing: check it out and run npm ci there first." >&2
+    exit 1
+  fi
+done
+
 changed() { # repo -> 0 if it has changes relative to master
-  local repo="$1" base
-  base=$(git -C "$ROOT/$repo" merge-base HEAD master 2>/dev/null || echo HEAD)
+  local repo="$1" base ref
+  for ref in master origin/master; do
+    base=$(git -C "$ROOT/$repo" merge-base HEAD "$ref" 2>/dev/null) && break
+  done
+  if [[ -z "${base:-}" ]]; then
+    echo "$repo: no master or origin/master to compare with; run git fetch origin master." >&2
+    exit 1
+  fi
   [[ -n "$(git -C "$ROOT/$repo" diff --name-only "$base")" ||
      -n "$(git -C "$ROOT/$repo" ls-files --others --exclude-standard)" ]]
 }
