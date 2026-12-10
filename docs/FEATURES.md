@@ -1,0 +1,73 @@
+# Feature ideas
+
+Candidates for Linkpost (API `linktre` + dashboard/public pages `linktre-app`; `linktre-client` is retired). Effort: S = under a day, M = a few days, L = a week or more. "Touches" names the code areas, see each repo's `docs/CODEMAP.md`.
+
+## Quick wins (S)
+
+| Feature | Why | Touches |
+|---|---|---|
+| Link scheduling (show from / until) | Launches, limited offers | link fields `startsAt`, `endsAt`; filter in `PublicService.getTree`; editor date pickers |
+| Link thumbnails / emoji icons | More visual pages | link `icon`; `LinksPanel`, `PublicPage` |
+| Section headers and dividers (link `type`) | Group links | link `type`; DTO, `PublicPage` |
+| Copy-to-clipboard and "open page" buttons | Convenience | `ShareDialog` |
+| Duplicate a page | Faster setup | `POST /trees/:id/duplicate`; `TreesPage` |
+| More socials (threads, twitch, spotify, whatsapp, email) | Common requests | `SOCIAL_KEYS` in both repos, `SocialIcon` |
+| Link highlight / "featured" style | Draw attention | link `featured`; `page.css` |
+| Per-link click-through rate | Analytics already has views and clicks | `AnalyticsService`, `AnalyticsPanel` |
+
+## Medium (M)
+
+| Feature | Why | Touches |
+|---|---|---|
+| Custom domains | Pro look | `treeNames` + domain map, handler host routing, Netlify domains API |
+| Analytics: referrers, countries, devices, unique visitors | Today only counts | `recordView/Click` payload, new `daily` fields, charts |
+| Analytics CSV export | Reporting | new `GET …/analytics.csv` |
+| Page-level features: contact form, email/newsletter capture | Lead capture | new `subscribers` subcollection, public POST (throttled) |
+| Embeds (YouTube, Spotify, SoundCloud) | Rich pages | link `type: embed`, sanitised iframe in `PublicPage` |
+| Custom CSS-free theming: gradients, background image, custom fonts | Personalisation | `Theme` in constants, `presets.json`, `AppearancePanel` |
+| Multiple auth providers (email link, Apple) | Reach | `LoginPage`, Firebase config |
+| Link health check (broken URL warning) | Quality | scheduled job, `link.lastCheck` |
+| Draft / unpublished page | Edit safely | tree `published`; public route 404s |
+| Page templates / onboarding wizard | Faster first page | `NewTreeDialog`, `presets.json` |
+
+## Larger (L)
+
+| Feature | Why | Touches |
+|---|---|---|
+| Teams / collaborators per page | Agencies, brands | `members` on tree; `getOwned` becomes a role check (central, so one place) |
+| Plans and billing (Stripe) | Revenue; ads are planned per AGENTS.md | new `billing` module, limits by plan, webhook |
+| Ads or sponsored slots on public pages | Planned revenue | `PublicPage`, `handler.tsx`; update marketing copy rules |
+| Link-in-bio commerce (products, tip jar) | Monetise creators | payments module |
+| A/B testing links | Optimise clicks | variant model, analytics split |
+| Public API keys / webhooks | Integrations and automation | key model, key auth guard beside `AuthGuard` |
+| Real-time analytics (live visitors) | Engagement | streaming or short-poll endpoint |
+| i18n of dashboard and public pages | Reach | extract strings; `site.ts` copy |
+| Mobile app or PWA install | Edit on the go | `manifest.json` exists; offline editing is the work |
+
+## Platform and reliability
+
+| Item | Why | Notes |
+|---|---|---|
+| Server-side view de-duplication and bot filtering | Known limitation: client-only de-dupe | `recordView` |
+| Shared rate limiting (Redis or Firestore) | Known limitation: per instance | `ThrottlerModule` storage |
+| Fix reorder race (duplicate positions) | Known limitation | `LinkDao.reorder` |
+| Account deletion and data export | Privacy compliance | `DELETE /me`: trees, names, Storage images |
+| OpenAPI-generated types for the frontend | Removes hand-copied `types.ts` and constants | Swagger is already served at `/api`; generate to `linktre-app/src/lib/types.ts` |
+| Component tests for the dashboard | Known gap | Vitest + Testing Library |
+| Error monitoring and structured logs | Operate in production | Sentry or Cloud Logging |
+| Image moderation / resizing on upload | Abuse and speed | Storage trigger |
+
+## Making the repos AI-agent friendly
+
+Done: `AGENTS.md` per repo, `docs/CODEMAP.md` per repo, `check:all` as one verification command, emulator-backed e2e tests, `llms.txt` on the public site.
+
+Next, in rough value order:
+
+1. **Cross-repo change recipes**: a short checklist file for "add a field to a tree", "add an endpoint", "add a theme" (the CODEMAP tables are the start). Today three copies of theme ids and limits are kept in sync by hand.
+2. **Generate shared types** from the API's OpenAPI document so the contract can't drift (see above), and make `check:all` fail on drift.
+3. **Contract tests**: one test per frontend that loads `docs/api.md` examples or a recorded fixture, so a response change breaks the build.
+4. **Seed script** (`npm run seed`) that fills the emulators with a demo user, page and links, so an agent can run the app and look at it without clicking through sign-in.
+5. **Repo-level skills / slash commands** (`.claude/`): `/add-endpoint`, `/add-theme`, `/verify` (runs `check:all --quick`).
+6. **Pre-commit or CI check** that CODEMAP lists every route (a small script comparing controller decorators to the table).
+7. **Architecture decision log** (`docs/decisions/`) for non-obvious choices (why `treeNames` doc, why no composite indexes, why the dashboard is `app.html`).
+8. **Pin tool versions** (`.nvmrc`, Java version note) so an agent's environment matches CI.

@@ -1,0 +1,68 @@
+# Code map: linktre (API)
+
+Read this first to find where a change goes. Conventions are in [AGENTS.md](../AGENTS.md); the HTTP contract is [api.md](api.md). Paths are relative to the repo root.
+
+## Request lifecycle
+
+`main.ts` (CORS, trust proxy, Swagger `/api`) → `app.module.ts` wires four globals:
+
+1. `common/auth.guard.ts`: verifies the Firebase ID token, sets the `AuthUser`. Skipped by `@Public()`.
+2. `ValidationPipe` (whitelist + forbidNonWhitelisted): unknown body fields are a 400.
+3. controller → service → dao.service.
+4. `common/response.interceptor.ts` wraps the result as `{ status, code, msg, data }`; `common/all-exceptions.filter.ts` shapes errors.
+
+## Routes → code
+
+| Route | Auth | Controller | Service method | DAO |
+|---|---|---|---|---|
+| `POST /me/sync`, `GET /me`, `PATCH /me` | yes | `module/user/user.controller.ts` | (calls DAO directly) | `user.dao.service.ts` `syncFromToken`, `findByUid`, `update` |
+| `GET /trees`, `POST /trees` | yes | `module/tree/tree.controller.ts` | `TreeService.listForOwner`, `create` | `TreeDao.findByOwner`, `create` |
+| `GET/PATCH/DELETE /trees/:id` | yes | same | `getOwned`, `update`, `delete` | `findById`, `update`, `delete` |
+| `GET /trees/names/:name/available` | public | same | `checkName` | `findIdByName` |
+| `GET/POST /trees/:treeId/links`, `PATCH/DELETE …/:linkId`, `PUT …/links/order` | yes | `module/link/link.controller.ts` | `LinkService.list/create/update/delete/reorder` | `link.dao.service.ts` |
+| `GET /trees/:treeId/analytics?days=` | yes | `module/analytics/analytics.controller.ts` | `AnalyticsService.forTree` | `analytics.dao.service.ts` `dailySince` |
+| `GET /public/trees/:name`, `GET /public/sitemap`, `POST /public/trees/:name/view`, `GET /r/:treeId/:linkId` | public + throttled | `module/public/public.controller.ts` | `PublicService.getTree/sitemap/recordView/resolveClick` | tree, link, analytics DAOs |
+| `GET /`, `GET /health` | public | `module/health/health.controller.ts` | none | none |
+
+## Where things live
+
+| I want to… | Go to |
+|---|---|
+| Add a field to a tree | `tree.types.ts` (shape), `tree.dto.ts` (validation), `tree.dao.service.ts` (`toTree`, `update`), `tree.service.ts` if there is a rule, then `docs/api.md`, `linktre-app/src/lib/types.ts` |
+| Add a theme preset, font, button style or social key | `module/tree/tree.constants.ts` **and** `linktre-app/src/theme/presets.json`, `linktre-app/src/lib/types.ts` |
+| Change a limit (10 trees, 100 links) or reserved names | `tree.constants.ts`; the app mirrors limits in `linktre-app/server/site.ts` |
+| Add an endpoint | new method in controller + service + dao, a DTO if it has a body, an e2e case in `test/app.e2e-spec.ts` (with the 401/403 path), `docs/api.md`, `linktre-app/src/lib/api.ts` |
+| Add a module | `module/<name>/{module,controller,service,dao.service,dto,types}.ts`, import it in `app.module.ts` |
+| Return a new error code | `throw new XException(coded('CODE', 'Message'))` (`common/errors.ts`) |
+| Count a new event | `analytics.dao.service.ts` (`recordView`/`recordClick` show the transaction pattern); daily docs are UTC (`common/time.ts`) |
+| Change Firestore access rules | `firestore.rules`, `storage.rules` (deploy separately, see AGENTS.md) |
+| Change CI or deploy | `.github/workflows/api.yml`, `Dockerfile`, `docs/deploy-cloud-run.md` |
+
+## Shared building blocks (`src/common`, `src/firebase`)
+
+- `decorators.ts`: `@Public()`, `@CurrentUser()` (the only source of a user id), `@ResponseMessage(code, msg)`.
+- `errors.ts`: `coded()`. `time.ts`: `toIso`, `dayKey`, `lastDays`.
+- `firebase/firebase.app.ts`: Admin SDK init (service-account env vars, else application default credentials, else emulator). `firebase.constants.ts`: injection tokens and collection names.
+
+## Data
+
+Collections and fields: "Firestore data model" in AGENTS.md. Invariants that span files:
+
+- Unique name: `treeNames/{name}` is claimed inside the transaction in `TreeDao.create`/`update`/`delete`.
+- `trees.linkCount` is kept by `LinkDao.create`/`delete` in the same transaction as the link; the 100-link cap is enforced there.
+- `trees.views`/`clicks` and `daily/{day}` are bumped together by `AnalyticsDao`.
+- Owner check: always `TreeService.getOwned(uid, treeId)` first.
+
+## Tests
+
+| Test | Covers |
+|---|---|
+| `src/**/*.service.spec.ts` | rules, with the DAO mocked |
+| `src/common/*.spec.ts` | guard, envelope, time helpers |
+| `test/app.e2e-spec.ts` | every route against the emulators |
+
+`npm run check:all` runs everything in this repo and the dashboard.
+
+## Keeping this map true
+
+If you add, move or delete a route, module or constant listed above, update this file in the same change.

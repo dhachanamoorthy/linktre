@@ -2,6 +2,8 @@
 
 NestJS 11 + TypeScript REST API for Linkpost, a "link in bio" app. Data in **Firestore**, sign-in with **Firebase Auth** ID tokens, both through the Firebase Admin SDK.
 
+**Start with [docs/CODEMAP.md](docs/CODEMAP.md)**: routes → files, and where each kind of change goes. Feature ideas: [docs/FEATURES.md](docs/FEATURES.md). Update the map when you add, move or delete a route or module.
+
 ## The Linkpost system
 
 Three git repositories, checked out side by side:
