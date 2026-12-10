@@ -1,18 +1,50 @@
+import { applyDecorators } from '@nestjs/common';
 import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayUnique,
   IsArray,
   IsBoolean,
+  IsISO8601,
   IsNotEmpty,
   IsOptional,
   IsString,
   IsUrl,
+  Matches,
   MaxLength,
+  ValidateBy,
 } from 'class-validator';
 import { LINK_URL_OPTIONS, MAX_LINKS_PER_TREE } from '../tree/tree.constants';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+
+/** Bounds in UTC, inside Firestore's Timestamp range (years 1–9999), so a valid time never fails to store. */
+const SCHEDULE_MIN = Date.parse('1000-01-01T00:00:00.000Z');
+const SCHEDULE_MAX = Date.parse('9999-12-31T23:59:59.999Z');
+
+/**
+ * An ISO 8601 date-time with an explicit zone (`Z` or `±hh:mm`) that falls in years 1000–9999 in UTC
+ * (`9999-12-31T23:00:00-05:00` is year 10000 in UTC and is rejected). `@IsOptional` lets null through,
+ * which means "no start/end" (on update: clear it).
+ */
+const ScheduleTime = () =>
+  applyDecorators(
+    IsOptional(),
+    IsISO8601({ strict: true, strictSeparator: true }),
+    Matches(/^\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:\d{2})$/, {
+      message: '$property must be a date-time with a time zone, e.g. 2026-07-01T09:00:00Z',
+    }),
+    ValidateBy({
+      name: 'scheduleTimeInRange',
+      validator: {
+        validate: (value: unknown) => {
+          const t = typeof value === 'string' ? Date.parse(value) : NaN;
+          return t >= SCHEDULE_MIN && t <= SCHEDULE_MAX;
+        },
+        defaultMessage: () => '$property must be between the years 1000 and 9999 (UTC)',
+      },
+    }),
+  );
 
 export class CreateLinkDto {
   @Transform(trim)
@@ -31,6 +63,14 @@ export class CreateLinkDto {
   @IsOptional()
   @IsBoolean()
   enabled?: boolean;
+
+  /** Shown on the public page from this time on. */
+  @ScheduleTime()
+  startsAt?: string | null;
+
+  /** Hidden from this time on; must be after `startsAt`. May be in the past. */
+  @ScheduleTime()
+  endsAt?: string | null;
 }
 
 export class UpdateLinkDto {
@@ -50,6 +90,14 @@ export class UpdateLinkDto {
   @IsOptional()
   @IsBoolean()
   enabled?: boolean;
+
+  /** null clears the start. */
+  @ScheduleTime()
+  startsAt?: string | null;
+
+  /** null clears the end. The stored link merged with this patch must still have end > start. */
+  @ScheduleTime()
+  endsAt?: string | null;
 }
 
 export class ReorderLinksDto {

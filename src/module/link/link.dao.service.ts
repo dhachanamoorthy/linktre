@@ -15,6 +15,9 @@ import { Link, LinkDoc, LinkPatch } from './link.types';
 
 const linkNotFound = () => new NotFoundException(coded('LINK_NOT_FOUND', 'Link not found'));
 
+/** ISO string (validated by the DTO) to a Timestamp; null stays null. */
+const toTimestamp = (iso: string | null): Timestamp | null => (iso ? Timestamp.fromDate(new Date(iso)) : null);
+
 /** Firestore access for `trees/{treeId}/links`. Callers check tree ownership first. */
 @Injectable()
 export class LinkDaoService {
@@ -37,6 +40,8 @@ export class LinkDaoService {
       enabled: d.enabled ?? true,
       position: d.position ?? 0,
       clicks: d.clicks ?? 0,
+      startsAt: toIso(d.startsAt),
+      endsAt: toIso(d.endsAt),
       createdAt: toIso(d.createdAt),
       updatedAt: toIso(d.updatedAt),
     };
@@ -56,7 +61,7 @@ export class LinkDaoService {
   /** Appends the link after the current last one and bumps the tree's linkCount. */
   async create(
     treeId: string,
-    input: { title: string; url: string; enabled: boolean },
+    input: Pick<Link, 'title' | 'url' | 'enabled' | 'startsAt' | 'endsAt'>,
   ): Promise<Link> {
     const treeRef = this.treeRef(treeId);
     const linkRef = this.links(treeId).doc();
@@ -75,6 +80,8 @@ export class LinkDaoService {
       const now = Timestamp.now();
       tx.create(linkRef, {
         ...input,
+        startsAt: toTimestamp(input.startsAt),
+        endsAt: toTimestamp(input.endsAt),
         position,
         clicks: 0,
         createdAt: now,
@@ -88,7 +95,10 @@ export class LinkDaoService {
 
   async update(treeId: string, linkId: string, patch: LinkPatch): Promise<Link> {
     const ref = this.links(treeId).doc(linkId);
-    const data: UpdateData<LinkDoc> = { ...patch, updatedAt: FieldValue.serverTimestamp() };
+    const { startsAt, endsAt, ...rest } = patch;
+    const data: UpdateData<LinkDoc> = { ...rest, updatedAt: FieldValue.serverTimestamp() };
+    if (startsAt !== undefined) data.startsAt = toTimestamp(startsAt);
+    if (endsAt !== undefined) data.endsAt = toTimestamp(endsAt);
     try {
       await ref.update(data);
     } catch (err) {

@@ -2,11 +2,12 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { coded } from '../../common/errors';
 import { AnalyticsDaoService } from '../analytics/analytics.dao.service';
 import { LinkDaoService } from '../link/link.dao.service';
+import { isLive } from '../link/link.schedule';
 import { Socials, Theme, TREE_NAME_PATTERN } from '../tree/tree.constants';
 import { TreeDaoService } from '../tree/tree.dao.service';
 import type { SitemapEntry } from '../tree/tree.types';
 
-/** What a visitor of `<site>/<name>` gets: no owner id, no counters, enabled links only. */
+/** What a visitor of `<site>/<name>` gets: no owner id, no counters, no schedule; live links only (`isLive`). */
 export interface PublicTree {
   tree: {
     id: string;
@@ -55,9 +56,10 @@ export class PublicService {
     const [tree, links] = await Promise.all([this.trees.findById(id), this.links.list(id)]);
     if (!tree) throw treeNotFound();
     const { name, title, bio, avatarUrl, socials, theme, hideFromSearch, updatedAt } = tree;
+    const now = new Date();
     return {
       tree: { id, name, title, bio, avatarUrl, socials, theme, hideFromSearch, updatedAt },
-      links: links.filter((l) => l.enabled).map(({ id, title, url }) => ({ id, title, url })),
+      links: links.filter((l) => isLive(l, now)).map(({ id, title, url }) => ({ id, title, url })),
     };
   }
 
@@ -75,7 +77,8 @@ export class PublicService {
   async resolveClick(treeId: string, linkId: string): Promise<string> {
     if (!ID_PATTERN.test(treeId) || !ID_PATTERN.test(linkId)) throw linkNotFound();
     const link = await this.links.findById(treeId, linkId);
-    if (!link || !link.enabled || !/^https?:\/\//i.test(link.url)) throw linkNotFound();
+    // Same rule as the public page: a hidden or out-of-window link is a plain 404.
+    if (!link || !isLive(link, new Date()) || !/^https?:\/\//i.test(link.url)) throw linkNotFound();
 
     try {
       await this.analytics.recordClick(treeId, linkId);
