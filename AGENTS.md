@@ -6,17 +6,16 @@ NestJS 11 + TypeScript REST API for Linkpost, a "link in bio" app. Data in **Fir
 
 ## The Linkpost system
 
-Three git repositories, checked out side by side:
+Two git repositories, checked out side by side:
 
 | Repo | Role | Stack | Default branch |
 |---|---|---|---|
 | `linktre` (this one) | REST API | NestJS 11, Firestore, Firebase Admin | `master` |
-| `../linktre-app` | Dashboard: sign in, manage trees, links, theme, analytics | Vite, React 19, MUI 9, TanStack Query | `development` |
-| `../linktre-client` | Public page at `/<tree name>` | Next.js 16 (app router), Tailwind 4 | `master` |
+| `../linktre-app` | Dashboard: sign in, manage trees, links, theme, analytics | Vite, React 19, MUI 9, TanStack Query | `master` |
 
 Domain: a **user** owns up to 10 **trees**; a tree has a unique public name and up to 100 **links**.
 
-The HTTP contract is [docs/api.md](docs/api.md). Both frontends depend on it: a route or response change needs matching changes there and in `linktre-app/src/lib/api.ts` / `types.ts` and `linktre-client/lib/api.ts`.
+The HTTP contract is [docs/api.md](docs/api.md). `linktre-app` (dashboard and public pages) depends on it: a route or response change needs matching changes there and in `linktre-app/src/lib/api.ts` / `types.ts`.
 
 ## Commands
 
@@ -28,7 +27,7 @@ npm run lint           # ESLint 9 flat config, type-aware
 npm run typecheck
 npm test               # unit tests (src/**/*.spec.ts), no Firebase needed
 npm run test:e2e       # starts Auth + Firestore emulators, runs test/app.e2e-spec.ts, stops them
-npm run check:all      # every check in all three repos, including the browser e2e tests
+npm run check:all      # every check in both repos, including the browser e2e tests
 npm run emulators      # Auth, Firestore, Storage emulators + UI on :4000 for local dev
 npm run migrate:users -- --dry-run   # see "Migrating auth users"
 npm run seed           # fill the running dev emulators with demo users, pages and analytics
@@ -88,9 +87,13 @@ There are no composite indexes: queries are single-field and small results are s
 - Theme ids, social keys, name pattern, reserved names and limits live in `module/tree/tree.constants.ts`. The frontends copy the ids in `theme/presets.json`; change all three together.
 - Imports are relative (no `src/` alias).
 
+## Working with agents
+
+`/feature <description>` runs the `feature-builder` agent (plan, tests first, implement across the two repos, optimise, verify, sync docs) and then the `quality-reviewer` agent, looping until it passes. Definitions: `.claude/agents/`, `.claude/skills/feature/`; guardrails (no push/merge/deploy, no `.env`) in `.claude/settings.json`. `scripts/verify-changed.sh [--quick]` runs only the checks the current change needs; `npm run check:all` is the final gate.
+
 ## Testing
 
-Before calling anything done, run `npm run check:all` (`scripts/check-all.sh`): lint, typecheck, unit tests and build in all three repos, then the API e2e and the browser e2e suites, with a pass/fail summary. `--quick` skips both e2e suites.
+Before calling anything done, run `npm run check:all` (`scripts/check-all.sh`): lint, typecheck, unit tests and build in both repos, then the API e2e and the browser e2e suites, with a pass/fail summary. `--quick` skips both e2e suites.
 
 - Unit tests mock the DAO (`*.service.spec.ts`); the guard, envelope interceptor and error filter have their own specs in `common/`.
 - `test/app.e2e-spec.ts` runs the real app against the emulators, signing users up through the Auth emulator REST API. Add a case there for every new route, including the 401/403 path.

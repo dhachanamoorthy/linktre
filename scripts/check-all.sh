@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs every check for the three Linkpost repos (checked out side by side):
+# Runs every check for the two Linkpost repos (checked out side by side):
 # lint, typecheck, unit tests and build in each, then the API e2e tests and the
 # browser e2e tests (Playwright, in linktre-app). Needs Java 21+ for the emulators.
 #
@@ -28,7 +28,7 @@ step() {
   fi
 }
 
-for repo in linktre linktre-app linktre-client; do
+for repo in linktre linktre-app; do
   if [[ ! -d "$ROOT/$repo/node_modules" ]]; then
     echo "$ROOT/$repo/node_modules is missing: run npm ci there first." >&2
     exit 1
@@ -44,11 +44,6 @@ step linktre-app lint npm run lint
 step linktre-app typecheck npm run typecheck
 step linktre-app "unit tests" npm test
 step linktre-app build npm run build
-
-step linktre-client lint npm run lint
-step linktre-client typecheck npm run typecheck
-step linktre-client "unit tests" npm test
-step linktre-client build npm run build
 
 if ! $QUICK; then
   step linktre "API e2e (emulators)" npm run test:e2e

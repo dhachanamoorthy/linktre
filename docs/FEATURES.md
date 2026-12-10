@@ -1,6 +1,6 @@
 # Feature ideas
 
-Candidates for Linkpost (API `linktre` + dashboard/public pages `linktre-app`; `linktre-client` is retired). Effort: S = under a day, M = a few days, L = a week or more. "Touches" names the code areas, see each repo's `docs/CODEMAP.md`.
+Candidates for Linkpost (API `linktre` + dashboard/public pages `linktre-app`). Effort: S = under a day, M = a few days, L = a week or more. "Touches" names the code areas, see each repo's `docs/CODEMAP.md`.
 
 ## Quick wins (S)
 
