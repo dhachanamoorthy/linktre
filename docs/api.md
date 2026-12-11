@@ -1,6 +1,6 @@
 # HTTP API
 
-Source of truth: the controllers in `src/module/*/*.controller.ts` and the DTOs next to them. Swagger UI is served at `/api` (JSON at `/api-json`). Covered end to end by `test/app.e2e-spec.ts`.
+Source of truth: the controllers in `src/module/*/*.controller.ts` and the DTOs next to them. Swagger UI is served at `/api` (JSON at `/api-json`), publicly and in production too, by design: it needs no token. Covered end to end by `test/app.e2e-spec.ts`.
 
 ## Auth
 
@@ -60,11 +60,11 @@ Dates are ISO strings. Tree names: 3-30 of `a-z 0-9 _ -`, lowercased by the API,
 | `PUT /trees/:id/links/order` | `{ ids: string[] }`, every link id once | `Link[]` in the new order |
 | `PATCH /trees/:id/links/:linkId` | `{ title?, url?, featured?, enabled?, startsAt?: time\|null, endsAt?: time\|null }` | `Link`. `null` clears a time. The schedule and the type rules are checked against the stored link. `type` cannot change. |
 | `DELETE /trees/:id/links/:linkId` | | `{ id }` |
-| `GET /trees/:id/analytics` | `?days=1..90` (default 30) | `{ range{from,to,days}, totals{views,clicks}, period{views,clicks}, daily[{date,views,clicks}], links[{id,title,enabled,clicks,periodClicks}] }`. `links` lists type `link` only; `clicks` is all-time, `periodClicks` the sum over the range (a link's click-through rate is `periodClicks / period.views`). |
+| `GET /trees/:id/analytics` | `?days=1..90` (default 30) | `{ range{from,to,days}, totals{views,clicks}, period{views,visitors,clicks}, daily[{date,views,visitors,clicks}], breakdowns{referrers,devices,countries}, links[{id,title,enabled,clicks,periodClicks}] }`. See "Analytics". `links` lists type `link` only; `clicks` is all-time, `periodClicks` the sum over the range (a link's click-through rate is `periodClicks / period.views`). |
 | `GET /public/trees/:name` *public* | | `{ tree{id,name,title,bio,avatarUrl,socials,theme,hideFromSearch,updatedAt}, links[{id,type,title,url,featured}] }`. Live links only (see "Link scheduling"), in order; the schedule itself is not exposed. The site renders `noindex` when `hideFromSearch`. |
 | `GET /public/sitemap` *public* | | `{ pages[{name, updatedAt}] }`: every page whose owner has not turned on `hideFromSearch` (at most 50,000). Feeds the public site's `sitemap.xml`. |
-| `POST /public/trees/:name/view` *public* → 202 | | `null`. Counts a page view. |
-| `GET /r/:treeId/:linkId` *public* | | **302** to the link URL after counting a click; 404 JSON (`LINK_NOT_FOUND`) if missing, not live (disabled or outside its schedule), or a header or divider. |
+| `POST /public/trees/:name/view` *public* → 202 | optional `{ referrer?: string }` (≤ 2048), JSON or form-encoded | `null`. Counts a page view, except from bots and repeats (see "Analytics"). `referrer` is the page's `document.referrer` (`''` = direct); without it the `Referer` header is used. |
+| `GET /r/:treeId/:linkId` *public* | | **302** to the link URL after counting a click (not for bots or repeats); 404 JSON (`LINK_NOT_FOUND`) if missing, not live (disabled or outside its schedule), or a header or divider. |
 
 ### Link types
 
@@ -73,5 +73,16 @@ Dates are ISO strings. Tree names: 3-30 of `a-z 0-9 _ -`, lowercased by the API,
 ### Link scheduling
 
 `startsAt` and `endsAt` are optional ISO 8601 date-times **with a zone** (`2026-07-01T09:00:00Z` or `…+05:30`) in the years 1000–9999 UTC (otherwise `VALIDATION_FAILED`); returned as UTC ISO strings, or `null` when unset (also for links created before the fields existed). A link is **live** when `enabled` and `startsAt <= now` (if set) and `now < endsAt` (if set). Only live links appear on the public page and redirect through `/r/`; the owner's `GET /trees/:id/links` lists every link with its schedule. `endsAt` must be after `startsAt` (`INVALID_SCHEDULE`); an `endsAt` in the past is allowed and simply hides the link. Evaluated on every read, with no background job; the public site's CDN cache (15 s, served stale for up to 60 s more) can delay a start or end by about that long.
+
+### Analytics
+
+Counting (`POST …/view`, `GET /r/…`):
+
+- **Bots are not counted**: an empty `User-Agent`, crawlers, link-preview fetchers (Facebook, X, Slack, WhatsApp, Discord, …), headless browsers, monitors and HTTP libraries (`isBot` in `src/module/analytics/visit.ts`). They still get the 202 or the redirect.
+- **Repeats are not counted**: a visitor is a salted SHA-256 of the UTC day, the tree, the client IP (`req.ip`, behind `trust proxy`) and the user agent; the salt is `ANALYTICS_SALT`. A second view within 30 minutes, or a second click on the same link within 30 minutes, is ignored. The id rotates at UTC midnight. Only the hash is stored (`trees/{id}/visitors/{hash}`, deleted by a TTL policy); never the IP or user agent.
+- **Unique visitors**: a visitor's first counted view of a UTC day adds 1 to that day's `visitors`.
+- **Breakdowns** of counted views per day: referrer host (`www.` dropped; `direct` when none, `other` when not an http(s) or android-app URL), device (`mobile`, `tablet`, `desktop`, from the user agent) and country (two-letter code from the request header named by the `ANALYTICS_COUNTRY_HEADER` setting, e.g. `CF-IPCountry` behind Cloudflare; `unknown` when it is unset or the header is missing; no header is trusted by default, since clients can send any). At most 25 referrer and 50 country keys per day; later new keys count as `other`. Clicks have no breakdowns.
+
+Reading (`GET /trees/:id/analytics`): `period.visitors` adds up the daily unique visitors (someone who comes back on another day counts again). `breakdowns.referrers|devices|countries` are `[{ key, count }]` over the range, most first (ties by key), the 10 biggest plus `other` for the rest; empty when there is no data. Days stored before these fields existed read as 0 visitors and add nothing to the breakdowns.
 
 Public routes are rate-limited per IP (view: 30/min, redirect: 60/min, others 120/min).

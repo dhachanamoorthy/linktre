@@ -20,8 +20,8 @@ Read this first to find where a change goes. Conventions are in [AGENTS.md](../A
 | `GET/PATCH/DELETE /trees/:id` | yes | same | `getOwned`, `update`, `delete` | `findById`, `update`, `delete` |
 | `GET /trees/names/:name/available` | public | same | `checkName` | `findIdByName` |
 | `GET/POST /trees/:treeId/links`, `PATCH/DELETE …/:linkId`, `PUT …/links/order` | yes | `module/link/link.controller.ts` | `LinkService.list/create/update/delete/reorder` (schedule check: `link.schedule.ts` `assertValidSchedule`; type rules: `assertFieldsFitType` in `link.service.ts`) | `link.dao.service.ts` |
-| `GET /trees/:treeId/analytics?days=` | yes | `module/analytics/analytics.controller.ts` | `AnalyticsService.forTree` | `analytics.dao.service.ts` `dailySince` |
-| `GET /public/trees/:name`, `GET /public/sitemap`, `POST /public/trees/:name/view`, `GET /r/:treeId/:linkId` | public + throttled | `module/public/public.controller.ts` | `PublicService.getTree/sitemap/recordView/resolveClick` | tree, link, analytics DAOs |
+| `GET /trees/:treeId/analytics?days=` | yes | `module/analytics/analytics.controller.ts` | `AnalyticsService.forTree` (breakdowns: `topEntries` in `visit.ts`) | `analytics.dao.service.ts` `dailySince` |
+| `GET /public/trees/:name`, `GET /public/sitemap`, `POST /public/trees/:name/view` (body `RecordViewDto` in `public.dto.ts`), `GET /r/:treeId/:linkId` | public + throttled | `module/public/public.controller.ts` (`@Visitor()` reads IP, user agent, Referer, and the country header named by `ANALYTICS_COUNTRY_HEADER`) | `PublicService.getTree/sitemap/recordView/resolveClick` (bot filter and visitor id: `toVisit` in `analytics/visit.ts`) | tree, link, analytics DAOs (`recordView`/`recordClick` de-duplicate) |
 | `GET /`, `GET /health` | public | `module/health/health.controller.ts` | none | none |
 
 ## Where things live
@@ -35,7 +35,8 @@ Read this first to find where a change goes. Conventions are in [AGENTS.md](../A
 | Add an endpoint | new method in controller + service + dao, a DTO if it has a body, an e2e case in `test/app.e2e-spec.ts` (with the 401/403 path), `docs/api.md`, `linktre-app/src/lib/api.ts` |
 | Add a module | `module/<name>/{module,controller,service,dao.service,dto,types}.ts`, import it in `app.module.ts` |
 | Return a new error code | `throw new XException(coded('CODE', 'Message'))` (`common/errors.ts`) |
-| Count a new event | `analytics.dao.service.ts` (`recordView`/`recordClick` show the transaction pattern); daily docs are UTC (`common/time.ts`) |
+| Count a new event | `analytics.dao.service.ts` (`recordView`/`recordClick` show the transaction pattern with the visitor marker); daily docs are UTC (`common/time.ts`) |
+| Change bot filtering, de-duplication window, device/referrer/country parsing, breakdown caps | `module/analytics/visit.ts` (pure, `visit.spec.ts`); the TTL of the markers is `firestore.indexes.json`; the dashboard shows them in `linktre-app/src/components/AnalyticsPanel.tsx` |
 | Change Firestore access rules | `firestore.rules`, `storage.rules` (deploy separately, see AGENTS.md) |
 | Change the demo data | `src/scripts/seed-data.ts` (pure, unit-tested), `seed-emulators.ts` (writes to the emulators); keep in step with the data model |
 | Add a link type or a per-type rule (header, divider, featured) | `LINK_TYPES` in `link.types.ts`, `link.dto.ts` (`ValidateIf`), `assertFieldsFitType` in `link.service.ts`, `PublicService.resolveClick` (only `link` redirects), analytics `links` filter; the app's `lib/types.ts`, `LinksPanel`, `PublicPage` |
@@ -54,7 +55,8 @@ Collections and fields: "Firestore data model" in AGENTS.md. Invariants that spa
 
 - Unique name: `treeNames/{name}` is claimed inside the transaction in `TreeDao.create`/`update`/`delete`.
 - `trees.linkCount` (plain links only, not headers or dividers) is kept by `LinkDao.create`/`delete` in the same transaction as the link; the 100-row cap (every type) is enforced there with a `count()` query.
-- `trees.views`/`clicks` and `daily/{day}` are bumped together by `AnalyticsDao`.
+- `trees.views`/`clicks` and `daily/{day}` are bumped together by `AnalyticsDao`, in one transaction with the `visitors/{hash}` marker that de-duplicates them (raw IPs and user agents are never stored).
+- New `daily` fields must stay optional: older docs lack `visitors` and the breakdown maps.
 - A link is visible to visitors only when `isLive` (enabled and inside `startsAt`/`endsAt`); the public page and the `/r/` redirect must both use it.
 - Owner check: always `TreeService.getOwned(uid, treeId)` first.
 
@@ -66,6 +68,7 @@ Collections and fields: "Firestore data model" in AGENTS.md. Invariants that spa
 | `src/common/*.spec.ts` | guard, envelope, time helpers |
 | `src/module/*/*.dto.spec.ts` | DTO validation: schedule times, link types, socials (WhatsApp, email) |
 | `src/module/link/link.schedule.spec.ts` | `isLive`, schedule validation |
+| `src/module/analytics/visit.spec.ts`, `analytics.dao.service.spec.ts` | bot, device, referrer and country parsing, visitor ids, caps; the de-duplication transaction (fake Firestore) |
 | `test/app.e2e-spec.ts` | every route against the emulators |
 
 `npm run check:all` runs everything in this repo and the dashboard.

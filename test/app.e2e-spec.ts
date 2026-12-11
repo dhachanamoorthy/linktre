@@ -29,9 +29,18 @@ async function signUp(email: string): Promise<{ uid: string; token: string }> {
   return { uid: body.localId, token: body.idToken };
 }
 
+/**
+ * A browser user agent. Every test request comes from the same IP, so a different `n` is a different
+ * visitor to the view/click de-duplication. Requests without a user agent count as bots.
+ */
+const browserUa = (n: string | number = 0) =>
+  `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.${n} Safari/537.36`;
+const PHONE_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+
 describe('Linkpost API (e2e)', () => {
   let app: INestApplication;
-  let http: ReturnType<typeof request>;
+  let http: ReturnType<typeof request.agent>;
   let alice: { uid: string; token: string };
   let bob: { uid: string; token: string };
   const as = (user: { token: string }) => ({ Authorization: `Bearer ${user.token}` });
@@ -40,7 +49,8 @@ describe('Linkpost API (e2e)', () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
     await app.init();
-    http = request(app.getHttpServer());
+    // One browser by default (see browserUa); tests that need other visitors set their own User-Agent.
+    http = request.agent(app.getHttpServer()).set('User-Agent', browserUa());
     alice = await signUp('alice@example.com');
     bob = await signUp('bob@example.com');
   });
@@ -272,7 +282,7 @@ describe('Linkpost API (e2e)', () => {
 
       const stats = await http.get(`/trees/${treeId}/analytics?days=7`).set(as(alice)).expect(200);
       expect(stats.body.data.totals).toEqual({ views: 1, clicks: 1 });
-      expect(stats.body.data.period).toEqual({ views: 1, clicks: 1 });
+      expect(stats.body.data.period).toEqual({ views: 1, visitors: 1, clicks: 1 });
       expect(stats.body.data.daily).toHaveLength(7);
       expect(stats.body.data.links[0]).toMatchObject({ id: two, clicks: 1 });
 
@@ -609,11 +619,11 @@ describe('Linkpost API (e2e)', () => {
     });
 
     it('reports per-link clicks for the period, without headers and dividers', async () => {
-      await http.post('/public/trees/erin-types/view').expect(202);
-      await http.post('/public/trees/erin-types/view').expect(202);
+      await http.post('/public/trees/erin-types/view').set('User-Agent', browserUa('erin-1')).expect(202);
+      await http.post('/public/trees/erin-types/view').set('User-Agent', browserUa('erin-2')).expect(202);
       const stats = await http.get(`/trees/${treeId}/analytics?days=7`).set(as(erin)).expect(200);
       // Two clicks: 'Big' and the deleted legacy link (its daily count stays in the period total).
-      expect(stats.body.data.period).toEqual({ views: 2, clicks: 2 });
+      expect(stats.body.data.period).toEqual({ views: 2, visitors: 2, clicks: 2 });
       expect(stats.body.data.links).toEqual([
         { id: ids.featured, title: 'Big', enabled: true, clicks: 1, periodClicks: 1 },
         { id: ids.plain, title: 'Plain', enabled: true, clicks: 0, periodClicks: 0 },
@@ -648,6 +658,137 @@ describe('Linkpost API (e2e)', () => {
           .send({ socials: bad })
           .expect(400);
         expect(r.body.code).toBe('VALIDATION_FAILED');
+      }
+    });
+  });
+
+  describe('analytics: bots, de-duplication, unique visitors and breakdowns', () => {
+    let gina: { uid: string; token: string };
+    let treeId: string;
+    let linkId: string;
+    const view = (ua: string) => http.post('/public/trees/gina-stats/view').set('User-Agent', ua);
+    const stats = async () =>
+      (await http.get(`/trees/${treeId}/analytics?days=7`).set(as(gina)).expect(200)).body.data;
+
+    beforeAll(async () => {
+      gina = await signUp('gina@example.com');
+      treeId = (await http.post('/trees').set(as(gina)).send({ name: 'gina-stats' }).expect(201)).body.data.id;
+      linkId = (
+        await http
+          .post(`/trees/${treeId}/links`)
+          .set(as(gina))
+          .send({ title: 'Go', url: 'https://go.example.com' })
+          .expect(201)
+      ).body.data.id;
+    });
+
+    afterAll(() => {
+      delete process.env.ANALYTICS_COUNTRY_HEADER;
+    });
+
+    it('requires a token and ownership to read analytics', async () => {
+      const res = await http.get(`/trees/${treeId}/analytics`).expect(401);
+      expect(res.body.code).toBe('TOKEN_MISSING');
+      const other = await http.get(`/trees/${treeId}/analytics`).set(as(bob)).expect(403);
+      expect(other.body.code).toBe('TREE_FORBIDDEN');
+    });
+
+    it('does not count bots or requests without a user agent, but still redirects them', async () => {
+      await view('Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)').expect(202);
+      await view('facebookexternalhit/1.1').expect(202);
+      await view('').expect(202);
+      const redirect = await http.get(`/r/${treeId}/${linkId}`).set('User-Agent', 'curl/8.4.0').expect(302);
+      expect(redirect.headers.location).toBe('https://go.example.com');
+      const data = await stats();
+      expect(data.totals).toEqual({ views: 0, clicks: 0 });
+      expect(data.period).toEqual({ views: 0, visitors: 0, clicks: 0 });
+      expect(data.breakdowns).toEqual({ referrers: [], devices: [], countries: [] });
+    });
+
+    it('counts a repeat view or click by the same visitor once, and each visitor once a day', async () => {
+      // Only the configured header is trusted; X-Appengine-Country is not, so it stays unknown below.
+      process.env.ANALYTICS_COUNTRY_HEADER = 'cf-ipcountry';
+      await view(PHONE_UA)
+        .set('CF-IPCountry', 'de')
+        .send({ referrer: 'https://www.google.com/search?q=gina' })
+        .expect(202);
+      await view(PHONE_UA).send({ referrer: 'https://t.co/x' }).expect(202); // same visitor: ignored
+      for (let i = 0; i < 2; i++) {
+        await http.get(`/r/${treeId}/${linkId}`).set('User-Agent', PHONE_UA).expect(302);
+      }
+      // Another browser: a new visitor. The Referer header is used when the page sends no referrer.
+      await view(browserUa('gina-2')).set('Referer', 'https://news.ycombinator.com/item?id=1').expect(202);
+      // A form-encoded body (what the public page's counter sends) with an empty referrer is direct.
+      await view(browserUa('gina-3'))
+        .set('X-Appengine-Country', 'FR')
+        .type('form')
+        .send({ referrer: '' })
+        .expect(202);
+
+      const data = await stats();
+      expect(data.totals).toEqual({ views: 3, clicks: 1 });
+      expect(data.period).toEqual({ views: 3, visitors: 3, clicks: 1 });
+      expect(data.daily.at(-1)).toMatchObject({ views: 3, visitors: 3, clicks: 1 });
+      expect(data.links).toEqual([{ id: linkId, title: 'Go', enabled: true, clicks: 1, periodClicks: 1 }]);
+      expect(data.breakdowns).toEqual({
+        referrers: [
+          { key: 'direct', count: 1 },
+          { key: 'google.com', count: 1 },
+          { key: 'news.ycombinator.com', count: 1 },
+        ],
+        devices: [
+          { key: 'desktop', count: 2 },
+          { key: 'mobile', count: 1 },
+        ],
+        countries: [
+          { key: 'unknown', count: 2 },
+          { key: 'DE', count: 1 },
+        ],
+      });
+    });
+
+    it('ignores country headers unless ANALYTICS_COUNTRY_HEADER names one', async () => {
+      delete process.env.ANALYTICS_COUNTRY_HEADER;
+      // No body at all, as pages cached from before the referrer field send: still counted.
+      await view(browserUa('gina-5')).set('CF-IPCountry', 'US').expect(202);
+      const data = await stats();
+      expect(data.period).toEqual({ views: 4, visitors: 4, clicks: 1 });
+      expect(data.breakdowns.countries).toEqual([
+        { key: 'unknown', count: 3 },
+        { key: 'DE', count: 1 },
+      ]);
+      expect(data.breakdowns.referrers).toContainEqual({ key: 'direct', count: 2 });
+    });
+
+    it('stores only a hashed visitor id with an expiry, never the IP or user agent', async () => {
+      const markers = await getDb(initFirebaseApp()).collection(`trees/${treeId}/visitors`).get();
+      expect(markers.size).toBe(4);
+      for (const doc of markers.docs) {
+        expect(doc.id).toMatch(/^[0-9a-f]{32}$/);
+        const raw = JSON.stringify(doc.data());
+        expect(raw).not.toMatch(/Mozilla|127\.0\.0\.1|::1/);
+        expect(doc.get('expiresAt').toMillis()).toBeGreaterThan(Date.now() + 86_400_000);
+      }
+    });
+
+    it('reads daily docs stored before visitors and breakdowns existed', async () => {
+      const day = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+      await getDb(initFirebaseApp())
+        .doc(`trees/${treeId}/daily/${day}`)
+        .set({ date: day, views: 5, totalClicks: 2, clicks: { [linkId]: 2 } });
+      const data = await stats();
+      expect(data.daily.at(-2)).toEqual({ date: day, views: 5, visitors: 0, clicks: 2 });
+      expect(data.period).toEqual({ views: 9, visitors: 4, clicks: 3 });
+      expect(data.breakdowns.devices).toEqual([
+        { key: 'desktop', count: 3 },
+        { key: 'mobile', count: 1 },
+      ]);
+    });
+
+    it('validates the view body', async () => {
+      for (const body of [{ referrer: 5 }, { referrer: 'x'.repeat(2049) }, { extra: 1 }]) {
+        const res = await view(browserUa('gina-4')).send(body).expect(400);
+        expect(res.body.code).toBe('VALIDATION_FAILED');
       }
     });
   });

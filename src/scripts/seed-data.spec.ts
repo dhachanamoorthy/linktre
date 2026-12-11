@@ -5,6 +5,7 @@ import {
   TREE_NAME_PATTERN,
 } from '../module/tree/tree.constants';
 import { toIso } from '../common/time';
+import { DEVICE_TYPES } from '../module/analytics/visit';
 import { isLive } from '../module/link/link.schedule';
 import { buildTree, configureEmulatorEnv, SEED_USERS } from './seed-data';
 
@@ -35,8 +36,17 @@ describe('seed data', () => {
       expect(tree.views).toBe(daily.reduce((s, d) => s + (d.views ?? 0), 0));
       expect(tree.clicks).toBe(daily.reduce((s, d) => s + (d.totalClicks ?? 0), 0));
       expect(tree.clicks).toBe(links.reduce((s, l) => s + l.doc.clicks, 0));
+      const total = (map: Record<string, number> | undefined) => Object.values(map ?? {}).reduce((s, n) => s + n, 0);
       for (const d of daily) {
-        expect(Object.values(d.clicks ?? {}).reduce((s, n) => s + n, 0)).toBe(d.totalClicks);
+        expect(total(d.clicks)).toBe(d.totalClicks);
+        // Every counted view has one referrer, device and country; unique visitors never exceed views.
+        expect(total(d.referrers)).toBe(d.views);
+        expect(total(d.devices)).toBe(d.views);
+        expect(total(d.countries)).toBe(d.views);
+        expect(d.visitors).toBeGreaterThan(0);
+        expect(d.visitors).toBeLessThanOrEqual(d.views ?? 0);
+        expect(Object.keys(d.devices ?? {}).every((k) => (DEVICE_TYPES as readonly string[]).includes(k))).toBe(true);
+        for (const key of Object.keys({ ...d.referrers, ...d.countries })) expect(key).toMatch(/^[A-Za-z0-9.-]+$/);
       }
     },
   );

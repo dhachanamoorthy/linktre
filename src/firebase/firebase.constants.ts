@@ -14,4 +14,6 @@ export const COLLECTIONS = {
 export const TREE_SUBCOLLECTIONS = {
   links: 'links',
   daily: 'daily',
+  /** De-duplication markers, one per hashed visitor per day; deleted by a TTL policy on `expiresAt`. */
+  visitors: 'visitors',
 } as const;

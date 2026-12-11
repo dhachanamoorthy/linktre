@@ -62,6 +62,15 @@ Notes:
 - `--max-instances 3` caps cost, and keeps the in-memory rate limiter meaningful (it is per instance).
 - A comma inside `--set-env-vars` separates variables, so for several origins use a different
   delimiter: `--set-env-vars "^@^PROJECT_ID=PROJECT@CORS_ORIGINS=https://a.app,https://b.app"`.
+- Set a secret `ANALYTICS_SALT` (salt of the hashed visitor ids that de-duplicate views and clicks) once:
+  `gcloud run services update linkpost-api --region REGION --update-env-vars ANALYTICS_SALT=$(openssl rand -hex 32)`.
+  Without it the API logs a warning and uses a development default. Changing it only resets the
+  de-duplication for the current day.
+- Countries in the analytics stay `unknown` on plain Cloud Run, which adds no country header. If a CDN or
+  load balancer in front sets one (and overwrites what clients send), name it with
+  `--update-env-vars ANALYTICS_COUNTRY_HEADER=cf-ipcountry` (or your header). Behind such a proxy,
+  note that `trust proxy` is one hop, so the client IP the API sees may be the proxy's (see AGENTS.md
+  Known limitations).
 - The command prints the service URL (`https://linkpost-api-<hash>-<region>.a.run.app`).
 
 Check it:
@@ -133,6 +142,11 @@ To deploy by hand, run the command in step 4 again. To change a variable, use
 `gcloud run services update linkpost-api --region REGION --update-env-vars NAME=value`.
 
 ## Rules, indexes and the user migration
+
+`firestore:indexes` also deploys the TTL policy on `visitors.expiresAt` (`firestore.indexes.json`), which
+deletes the analytics de-duplication markers after two days. Without it they are harmless but pile up.
+It also turns off single-field indexes on fields nothing queries (the markers' times and the daily maps),
+which saves index writes and keeps the per-document index-entry limit away from the growing maps.
 
 ```bash
 npx firebase deploy --only firestore:rules,firestore:indexes,storage --project PROJECT

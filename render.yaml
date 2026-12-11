@@ -28,3 +28,6 @@ services:
       # e.g. https://link-tre-dev.netlify.app,https://example.com
       - key: CORS_ORIGINS
         sync: false
+      # Salt for the hashed visitor ids of the analytics de-duplication; Render generates a random one.
+      - key: ANALYTICS_SALT
+        generateValue: true
