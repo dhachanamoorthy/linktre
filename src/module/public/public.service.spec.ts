@@ -4,6 +4,7 @@ import { LinkDaoService } from '../link/link.dao.service';
 import { Link } from '../link/link.types';
 import { TreeDaoService } from '../tree/tree.dao.service';
 import { Tree } from '../tree/tree.types';
+import { DEV_SALT, visitorId, VisitRequest } from '../analytics/visit';
 import { PublicService, SITEMAP_LIMIT } from './public.service';
 
 const tree: Tree = {
@@ -42,6 +43,9 @@ const link = (
 });
 
 const NOW = new Date('2026-06-15T12:00:00.000Z');
+const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+const visitor: VisitRequest = { ip: '203.0.113.7', userAgent: CHROME, referer: 'https://site.example/alice', country: 'FR' };
+const bot: VisitRequest = { ...visitor, userAgent: 'Twitterbot/1.0' };
 
 describe('PublicService', () => {
   let trees: { findIdByName: jest.Mock; findById: jest.Mock; listIndexable: jest.Mock };
@@ -167,20 +171,45 @@ describe('PublicService', () => {
     });
   });
 
-  it('records a view for a known name', async () => {
-    await service.recordView('alice');
-    expect(analytics.recordView).toHaveBeenCalledWith('tree1');
+  it('records a view for a known name, with a hashed visitor and the page referrer', async () => {
+    jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+    await service.recordView('alice', visitor, 'https://www.google.com/search?q=alice');
+    expect(analytics.recordView).toHaveBeenCalledWith('tree1', {
+      visitorId: visitorId(DEV_SALT, '2026-06-15', 'tree1', visitor.ip, CHROME),
+      at: NOW,
+      day: '2026-06-15',
+      device: 'desktop',
+      referrer: 'google.com',
+      country: 'FR',
+    });
+  });
+
+  it('does not count views from bots or empty user agents, but still 404s unknown names', async () => {
+    await service.recordView('alice', bot);
+    await service.recordView('alice', { ...visitor, userAgent: '' });
+    expect(analytics.recordView).not.toHaveBeenCalled();
+    trees.findIdByName.mockResolvedValue(null);
+    await expect(service.recordView('nobody', bot)).rejects.toBeInstanceOf(NotFoundException);
   });
 
   describe('resolveClick', () => {
     it('counts and returns the URL', async () => {
-      await expect(service.resolveClick('tree1', 'a')).resolves.toBe('https://a.example.com');
-      expect(analytics.recordClick).toHaveBeenCalledWith('tree1', 'a');
+      await expect(service.resolveClick('tree1', 'a', visitor)).resolves.toBe('https://a.example.com');
+      expect(analytics.recordClick).toHaveBeenCalledWith(
+        'tree1',
+        'a',
+        expect.objectContaining({ visitorId: expect.stringMatching(/^[0-9a-f]{32}$/) }),
+      );
+    });
+
+    it('redirects bots without counting', async () => {
+      await expect(service.resolveClick('tree1', 'a', bot)).resolves.toBe('https://a.example.com');
+      expect(analytics.recordClick).not.toHaveBeenCalled();
     });
 
     it('still redirects when counting fails', async () => {
       analytics.recordClick.mockRejectedValue(new Error('quota'));
-      await expect(service.resolveClick('tree1', 'a')).resolves.toBe('https://a.example.com');
+      await expect(service.resolveClick('tree1', 'a', visitor)).resolves.toBe('https://a.example.com');
     });
 
     it.each([
@@ -191,7 +220,7 @@ describe('PublicService', () => {
       ['divider', { ...link('d', true, ''), type: 'divider' as const }],
     ])('404s for a %s link', async (_label, found) => {
       links.findById.mockResolvedValue(found);
-      await expect(service.resolveClick('tree1', 'a')).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.resolveClick('tree1', 'a', visitor)).rejects.toBeInstanceOf(NotFoundException);
       expect(analytics.recordClick).not.toHaveBeenCalled();
     });
 
@@ -201,7 +230,7 @@ describe('PublicService', () => {
     ])('404s for a link %s, like a disabled one', async (_label, schedule) => {
       jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
       links.findById.mockResolvedValue(link('a', true, undefined, schedule));
-      await expect(service.resolveClick('tree1', 'a')).rejects.toMatchObject({
+      await expect(service.resolveClick('tree1', 'a', visitor)).rejects.toMatchObject({
         response: expect.objectContaining({ code: 'LINK_NOT_FOUND' }),
       });
       expect(analytics.recordClick).not.toHaveBeenCalled();
@@ -212,12 +241,12 @@ describe('PublicService', () => {
       links.findById.mockResolvedValue(
         link('a', true, undefined, { startsAt: '2026-06-15T11:00:00.000Z', endsAt: '2026-06-15T13:00:00.000Z' }),
       );
-      await expect(service.resolveClick('tree1', 'a')).resolves.toBe('https://a.example.com');
+      await expect(service.resolveClick('tree1', 'a', visitor)).resolves.toBe('https://a.example.com');
     });
 
     it('rejects malformed ids without a lookup', async () => {
-      await expect(service.resolveClick('../x', 'a')).rejects.toBeInstanceOf(NotFoundException);
-      await expect(service.resolveClick('tree1', 'a-b')).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.resolveClick('../x', 'a', visitor)).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.resolveClick('tree1', 'a-b', visitor)).rejects.toBeInstanceOf(NotFoundException);
       expect(links.findById).not.toHaveBeenCalled();
     });
   });

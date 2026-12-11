@@ -1,4 +1,17 @@
 {
   "indexes": [],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    {
+      "collectionGroup": "visitors",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    { "collectionGroup": "visitors", "fieldPath": "viewedAt", "indexes": [] },
+    { "collectionGroup": "visitors", "fieldPath": "clicks", "indexes": [] },
+    { "collectionGroup": "daily", "fieldPath": "clicks", "indexes": [] },
+    { "collectionGroup": "daily", "fieldPath": "referrers", "indexes": [] },
+    { "collectionGroup": "daily", "fieldPath": "devices", "indexes": [] },
+    { "collectionGroup": "daily", "fieldPath": "countries", "indexes": [] }
+  ]
 }

@@ -19,8 +19,21 @@ describe('AnalyticsService', () => {
     const dao = {
       dailySince: jest.fn().mockResolvedValue(
         new Map<string, DailyDoc>([
+          // An older doc, from before visitors and breakdowns were stored.
           [d1, { date: d1, views: 4, totalClicks: 1, clicks: { a: 1 } }],
-          [d3, { date: d3, views: 2, totalClicks: 2, clicks: { a: 1, b: 1 } }],
+          [
+            d3,
+            {
+              date: d3,
+              views: 2,
+              visitors: 1,
+              totalClicks: 2,
+              clicks: { a: 1, b: 1 },
+              referrers: { direct: 1, 'google.com': 1 },
+              devices: { mobile: 2 },
+              countries: { IN: 2 },
+            },
+          ],
         ]),
       ),
     };
@@ -34,12 +47,20 @@ describe('AnalyticsService', () => {
 
     expect(dao.dailySince).toHaveBeenCalledWith('t1', d1);
     expect(res.range).toEqual({ from: d1, to: d3, days: 3 });
-    expect(res.daily.map((d) => [d.views, d.clicks])).toEqual([
-      [4, 1],
-      [0, 0],
-      [2, 2],
+    expect(res.daily.map((d) => [d.views, d.visitors, d.clicks])).toEqual([
+      [4, 0, 1],
+      [0, 0, 0],
+      [2, 1, 2],
     ]);
-    expect(res.period).toEqual({ views: 6, clicks: 3 });
+    expect(res.period).toEqual({ views: 6, visitors: 1, clicks: 3 });
+    expect(res.breakdowns).toEqual({
+      referrers: [
+        { key: 'direct', count: 1 },
+        { key: 'google.com', count: 1 },
+      ],
+      devices: [{ key: 'mobile', count: 2 }],
+      countries: [{ key: 'IN', count: 2 }],
+    });
     expect(res.totals).toEqual({ views: 50, clicks: 20 });
     // Headers and dividers are left out; periodClicks sums the range per link.
     expect(res.links).toEqual([

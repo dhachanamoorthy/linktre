@@ -14,7 +14,6 @@ Candidates for Linkpost (API `linktre` + dashboard/public pages `linktre-app`). 
 | Feature | Why | Touches |
 |---|---|---|
 | Custom domains | Pro look | `treeNames` + domain map, handler host routing, Netlify domains API |
-| Analytics: referrers, countries, devices, unique visitors | Today only counts | `recordView/Click` payload, new `daily` fields, charts |
 | Analytics CSV export | Reporting | new `GET …/analytics.csv` |
 | Page-level features: contact form, email/newsletter capture | Lead capture | new `subscribers` subcollection, public POST (throttled) |
 | Embeds (YouTube, Spotify, SoundCloud) | Rich pages | link `type: embed`, sanitised iframe in `PublicPage` |
@@ -42,7 +41,6 @@ Candidates for Linkpost (API `linktre` + dashboard/public pages `linktre-app`). 
 
 | Item | Why | Notes |
 |---|---|---|
-| Server-side view de-duplication and bot filtering | Known limitation: client-only de-dupe | `recordView` |
 | Shared rate limiting (Redis or Firestore) | Known limitation: per instance | `ThrottlerModule` storage |
 | Fix reorder race (duplicate positions) | Known limitation | `LinkDao.reorder` |
 | Account deletion and data export | Privacy compliance | `DELETE /me`: trees, names, Storage images |
@@ -58,6 +56,7 @@ Candidates for Linkpost (API `linktre` + dashboard/public pages `linktre-app`). 
 - Section headers and dividers: link `type` (`link`|`header`|`divider`, fixed at creation; missing = `link`). Not clickable (`/r/` 404s), no clicks; "Add header"/"Add divider" in `LinksPanel`; rendered by `PublicPage`.
 - Featured links: link `featured` (type `link` only); star toggle in `LinksPanel`, `.lp-featured` in `page.css`.
 - More socials: threads, twitch, spotify (URLs), whatsapp (phone number, linked as `wa.me`), email (linked as `mailto:`); `SOCIAL_KEYS` in both repos, `SocialIcon`, `lib/socials.ts`.
+- Analytics v2: server-side bot filtering and 30-minute de-duplication of views and clicks (salted, daily-rotating visitor hash; markers with a TTL), unique visitors per day, per-day referrer/device/country breakdowns; `visit.ts`, `AnalyticsDao`, `AnalyticsPanel`. Follow-ups: true unique visitors across a range, a country source on Cloud Run (load-balancer header, see `ANALYTICS_COUNTRY_HEADER`), a configurable `trust proxy` for Cloudflare, clicks by referrer.
 - Per-link click-through rate: analytics `links[].periodClicks` (from the daily buckets already read) / `period.views`, shown in `AnalyticsPanel`.
 
 ## Making the repos AI-agent friendly

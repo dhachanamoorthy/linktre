@@ -154,6 +154,25 @@ function mulberry32(seed: number): () => number {
   };
 }
 
+/** Shares of the fake visits per referrer, device and country (keys as `visit.ts` stores them). */
+const REFERRER_SHARES = { direct: 30, 'instagram.com': 25, 'youtube.com': 20, 'google.com': 12, 't.co': 8, 'l.facebook.com': 5 };
+const DEVICE_SHARES = { mobile: 70, desktop: 25, tablet: 5 };
+const COUNTRY_SHARES = { US: 35, IN: 20, GB: 12, DE: 10, BR: 8, unknown: 15 };
+
+/** Splits `total` by jittered shares; the parts add up to `total` exactly. Zero parts are left out. */
+function split(total: number, shares: Record<string, number>, rand: () => number): Record<string, number> {
+  const entries = Object.entries(shares).map(([key, share]) => [key, share * (0.5 + rand())] as const);
+  const sum = entries.reduce((s, [, w]) => s + w, 0);
+  const out: Record<string, number> = {};
+  let left = total;
+  entries.forEach(([key, w], i) => {
+    const n = i === entries.length - 1 ? left : Math.min(left, Math.round((total * w) / sum));
+    left -= n;
+    if (n > 0) out[key] = n;
+  });
+  return out;
+}
+
 export interface BuiltTree {
   tree: TreeDoc;
   links: { id: string; doc: LinkDoc }[];
@@ -208,7 +227,17 @@ export function buildTree(owner: SeedUser, seed: SeedTree, now: Date = new Date(
       }
       views += dayViews;
       clicks += dayClicks;
-      daily.push({ date, views: dayViews, totalClicks: dayClicks, clicks: perLink });
+      daily.push({
+        date,
+        views: dayViews,
+        // Some visitors come back within the day.
+        visitors: Math.round(dayViews * (0.6 + 0.25 * rand())),
+        totalClicks: dayClicks,
+        clicks: perLink,
+        referrers: split(dayViews, REFERRER_SHARES, rand),
+        devices: split(dayViews, DEVICE_SHARES, rand),
+        countries: split(dayViews, COUNTRY_SHARES, rand),
+      });
     }
   }
 
