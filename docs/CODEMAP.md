@@ -19,7 +19,7 @@ Read this first to find where a change goes. Conventions are in [AGENTS.md](../A
 | `GET /trees`, `POST /trees` | yes | `module/tree/tree.controller.ts` | `TreeService.listForOwner`, `create` | `TreeDao.findByOwner`, `create` |
 | `GET/PATCH/DELETE /trees/:id` | yes | same | `getOwned`, `update`, `delete` | `findById`, `update`, `delete` |
 | `GET /trees/names/:name/available` | public | same | `checkName` | `findIdByName` |
-| `GET/POST /trees/:treeId/links`, `PATCH/DELETE …/:linkId`, `PUT …/links/order` | yes | `module/link/link.controller.ts` | `LinkService.list/create/update/delete/reorder` (schedule check: `link.schedule.ts` `assertValidSchedule`; type rules: `assertFieldsFitType` in `link.service.ts`) | `link.dao.service.ts` |
+| `GET/POST /trees/:treeId/links`, `PATCH/DELETE …/:linkId`, `PUT …/links/order` | yes | `module/link/link.controller.ts` | `LinkService.list/create/update/delete/reorder` (schedule check: `link.schedule.ts` `assertValidSchedule`; type rules: `assertFieldsFitType` in `link.service.ts`; embed URLs: `requireEmbed` in `link.embed.ts`) | `link.dao.service.ts` |
 | `GET /trees/:treeId/analytics?days=` | yes | `module/analytics/analytics.controller.ts` | `AnalyticsService.forTree` (breakdowns: `topEntries` in `visit.ts`) | `analytics.dao.service.ts` `dailySince` |
 | `GET /public/trees/:name`, `GET /public/sitemap`, `POST /public/trees/:name/view` (body `RecordViewDto` in `public.dto.ts`), `GET /r/:treeId/:linkId` | public + throttled | `module/public/public.controller.ts` (`@Visitor()` reads IP, user agent, Referer, and the country header named by `ANALYTICS_COUNTRY_HEADER`) | `PublicService.getTree/sitemap/recordView/resolveClick` (bot filter and visitor id: `toVisit` in `analytics/visit.ts`) | tree, link, analytics DAOs (`recordView`/`recordClick` de-duplicate) |
 | `GET /`, `GET /health` | public | `module/health/health.controller.ts` | none | none |
@@ -39,7 +39,8 @@ Read this first to find where a change goes. Conventions are in [AGENTS.md](../A
 | Change bot filtering, de-duplication window, device/referrer/country parsing, breakdown caps | `module/analytics/visit.ts` (pure, `visit.spec.ts`); the TTL of the markers is `firestore.indexes.json`; the dashboard shows them in `linktre-app/src/components/AnalyticsPanel.tsx` |
 | Change Firestore access rules | `firestore.rules`, `storage.rules` (deploy separately, see AGENTS.md) |
 | Change the demo data | `src/scripts/seed-data.ts` (pure, unit-tested), `seed-emulators.ts` (writes to the emulators); keep in step with the data model |
-| Add a link type or a per-type rule (header, divider, featured) | `LINK_TYPES` in `link.types.ts`, `link.dto.ts` (`ValidateIf`), `assertFieldsFitType` in `link.service.ts`, `PublicService.resolveClick` (only `link` redirects), analytics `links` filter; the app's `lib/types.ts`, `LinksPanel`, `PublicPage` |
+| Add an embed provider or change what can be embedded | `link.embed.ts` (`parseEmbed`, pure, `link.embed.spec.ts`: canonical URL + iframe URL per provider; iframe hosts must be added to the app's `frame-src` if it sets a CSP), the app's `lib/embed.ts` (preview/validation mirror) |
+| Add a link type or a per-type rule (header, divider, embed, featured) | `LINK_TYPES` in `link.types.ts`, `link.dto.ts` (`ValidateIf`), `assertFieldsFitType` in `link.service.ts`, `PublicService.resolveClick` (`link` and `embed` redirect; an embed's fallback link), analytics `links` filter; the app's `lib/types.ts`, `LinksPanel`, `PublicPage` |
 | Change when a link is shown (schedule, enabled) | `module/link/link.schedule.ts` `isLive`, used by `PublicService.getTree` and `resolveClick`; the dashboard mirrors it in `linktre-app/src/lib/schedule.ts` |
 | Change CI or deploy | `.github/workflows/api.yml`, `Dockerfile`, `docs/deploy-cloud-run.md` |
 
@@ -54,7 +55,7 @@ Read this first to find where a change goes. Conventions are in [AGENTS.md](../A
 Collections and fields: "Firestore data model" in AGENTS.md. Invariants that span files:
 
 - Unique name: `treeNames/{name}` is claimed inside the transaction in `TreeDao.create`/`update`/`delete`.
-- `trees.linkCount` (plain links only, not headers or dividers) is kept by `LinkDao.create`/`delete` in the same transaction as the link; the 100-row cap (every type) is enforced there with a `count()` query.
+- `trees.linkCount` (plain links only, not headers, dividers or embeds) is kept by `LinkDao.create`/`delete` in the same transaction as the link; the 100-row cap (every type) is enforced there with a `count()` query.
 - `trees.views`/`clicks` and `daily/{day}` are bumped together by `AnalyticsDao`, in one transaction with the `visitors/{hash}` marker that de-duplicates them (raw IPs and user agents are never stored).
 - New `daily` fields must stay optional: older docs lack `visitors` and the breakdown maps.
 - A link is visible to visitors only when `isLive` (enabled and inside `startsAt`/`endsAt`); the public page and the `/r/` redirect must both use it.
@@ -67,6 +68,7 @@ Collections and fields: "Firestore data model" in AGENTS.md. Invariants that spa
 | `src/**/*.service.spec.ts` | rules, with the DAO mocked |
 | `src/common/*.spec.ts` | guard, envelope, time helpers |
 | `src/module/*/*.dto.spec.ts` | DTO validation: schedule times, link types, socials (WhatsApp, email) |
+| `src/module/link/link.embed.spec.ts` | embed URL parsing per provider and rejection cases |
 | `src/module/link/link.schedule.spec.ts` | `isLive`, schedule validation |
 | `src/module/analytics/visit.spec.ts`, `analytics.dao.service.spec.ts` | bot, device, referrer and country parsing, visitor ids, caps; the de-duplication transaction (fake Firestore) |
 | `test/app.e2e-spec.ts` | every route against the emulators |

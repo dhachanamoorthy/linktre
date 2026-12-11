@@ -63,8 +63,13 @@ export class CreateLinkDto {
   @MaxLength(80)
   title?: string;
 
-  /** Full http(s) URL. Required for type 'link'; headers and dividers have none. */
-  @ValidateIf((o: CreateLinkDto) => (o.type ?? 'link') === 'link' || o.url !== undefined)
+  /**
+   * Full http(s) URL. Required for types 'link' and 'embed' (a YouTube, Spotify or SoundCloud link);
+   * headers and dividers have none.
+   */
+  @ValidateIf(
+    (o: CreateLinkDto) => ['link', 'embed'].includes(o.type ?? 'link') || o.url !== undefined,
+  )
   @Transform(trim)
   @IsUrl(LINK_URL_OPTIONS)
   @MaxLength(2048)

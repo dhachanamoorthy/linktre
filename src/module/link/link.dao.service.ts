@@ -38,6 +38,7 @@ export class LinkDaoService {
       type: d.type ?? 'link',
       title: d.title ?? '',
       url: d.url ?? '',
+      embedUrl: d.embedUrl ?? null,
       featured: d.featured ?? false,
       enabled: d.enabled ?? true,
       position: d.position ?? 0,
@@ -66,7 +67,10 @@ export class LinkDaoService {
    */
   async create(
     treeId: string,
-    input: Pick<Link, 'type' | 'title' | 'url' | 'featured' | 'enabled' | 'startsAt' | 'endsAt'>,
+    input: Pick<
+      Link,
+      'type' | 'title' | 'url' | 'embedUrl' | 'featured' | 'enabled' | 'startsAt' | 'endsAt'
+    >,
   ): Promise<Link> {
     const treeRef = this.treeRef(treeId);
     const linkRef = this.links(treeId).doc();

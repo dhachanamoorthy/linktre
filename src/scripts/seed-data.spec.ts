@@ -66,9 +66,15 @@ describe('seed data', () => {
       'Spring sale (expired)',
     ]);
     for (const l of notLive) expect(l.doc.clicks).toBe(0);
-    // A header, a divider and a featured link; only plain links get clicks.
-    expect(built.links.map((l) => l.doc.type).filter((t) => t !== 'link')).toEqual(['header', 'divider']);
-    for (const l of built.links.filter((l) => l.doc.type !== 'link')) {
+    // An embed, a header, a divider and a featured link; only plain links get clicks.
+    expect(built.links.map((l) => l.doc.type).filter((t) => t !== 'link')).toEqual(['embed', 'header', 'divider']);
+    expect(built.links.find((l) => l.doc.type === 'embed')!.doc).toMatchObject({
+      url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      embedUrl: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+      featured: false,
+      clicks: 0,
+    });
+    for (const l of built.links.filter((l) => l.doc.type === 'header' || l.doc.type === 'divider')) {
       expect(l.doc).toMatchObject({ url: '', featured: false, clicks: 0 });
     }
     expect(built.links.filter((l) => l.doc.featured).map((l) => l.doc.title)).toEqual(['Latest video']);

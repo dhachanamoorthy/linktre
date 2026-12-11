@@ -23,8 +23,11 @@ export interface PublicTree {
     hideFromSearch: boolean;
     updatedAt: string | null;
   };
-  /** Headers have url ''; dividers have title and url ''. `featured` is false for both. */
-  links: Pick<Link, 'id' | 'type' | 'title' | 'url' | 'featured'>[];
+  /**
+   * Headers have url ''; dividers have title and url ''. `featured` is false for both. `embedUrl` (the
+   * API-built iframe src) is set for embeds only; `url` is then the canonical page URL (fallback link).
+   */
+  links: Pick<Link, 'id' | 'type' | 'title' | 'url' | 'embedUrl' | 'featured'>[];
 }
 
 /** Firestore auto ids are 20 alphanumerics; anything else cannot be a document of ours. */
@@ -69,7 +72,16 @@ export class PublicService {
     const now = new Date();
     return {
       tree: { id, name, title, bio, avatarUrl, socials, theme, hideFromSearch, updatedAt },
-      links: links.filter((l) => isLive(l, now)).map(({ id, type, title, url, featured }) => ({ id, type, title, url, featured })),
+      links: links
+        .filter((l) => isLive(l, now))
+        .map(({ id, type, title, url, embedUrl, featured }) => ({
+          id,
+          type,
+          title,
+          url,
+          embedUrl,
+          featured,
+        })),
     };
   }
 
@@ -96,8 +108,13 @@ export class PublicService {
     if (!ID_PATTERN.test(treeId) || !ID_PATTERN.test(linkId)) throw linkNotFound();
     const link = await this.links.findById(treeId, linkId);
     // Same rule as the public page: a hidden or out-of-window link is a plain 404. Headers and dividers
-    // are not clickable.
-    if (!link || link.type !== 'link' || !isLive(link, new Date()) || !/^https?:\/\//i.test(link.url)) {
+    // are not clickable; an embed redirects (its fallback link) to its canonical page URL.
+    if (
+      !link ||
+      !['link', 'embed'].includes(link.type) ||
+      !isLive(link, new Date()) ||
+      !/^https?:\/\//i.test(link.url)
+    ) {
       throw linkNotFound();
     }
 
