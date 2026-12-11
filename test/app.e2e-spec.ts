@@ -593,20 +593,22 @@ describe('Linkpost API (e2e)', () => {
     it('shows every type on the public page; only plain links redirect', async () => {
       const page = await http.get('/public/trees/erin-types').expect(200);
       expect(page.body.data.links).toEqual([
-        { id: ids.header, type: 'header', title: 'Shop my setup', url: '', featured: false },
+        { id: ids.header, type: 'header', title: 'Shop my setup', url: '', embedUrl: null, featured: false },
         {
           id: ids.featured,
           type: 'link',
           title: 'Big',
           url: 'https://big.example.com',
+          embedUrl: null,
           featured: true,
         },
-        { id: ids.divider, type: 'divider', title: '', url: '', featured: false },
+        { id: ids.divider, type: 'divider', title: '', url: '', embedUrl: null, featured: false },
         {
           id: ids.plain,
           type: 'link',
           title: 'Plain',
           url: 'https://plain.example.com',
+          embedUrl: null,
           featured: false,
         },
       ]);
@@ -659,6 +661,99 @@ describe('Linkpost API (e2e)', () => {
           .expect(400);
         expect(r.body.code).toBe('VALIDATION_FAILED');
       }
+    });
+  });
+
+  describe('embeds', () => {
+    let fay: { uid: string; token: string };
+    let treeId: string;
+    const YT_PAGE = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+    const YT_EMBED = 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ';
+    const create = (user: { token: string }, body: object) =>
+      http.post(`/trees/${treeId}/links`).set(as(user)).send(body);
+
+    beforeAll(async () => {
+      fay = await signUp('fay@example.com');
+      treeId = (await http.post('/trees').set(as(fay)).send({ name: 'fay-embeds' }).expect(201)).body.data.id;
+    });
+
+    it('requires a token and ownership to add an embed', async () => {
+      const body = { type: 'embed', title: 'Video', url: YT_PAGE };
+      await http.post(`/trees/${treeId}/links`).send(body).expect(401);
+      const res = await create(bob, body).expect(403);
+      expect(res.body.code).toBe('TREE_FORBIDDEN');
+    });
+
+    it('creates an embed with a canonical page URL and an API-built embed URL', async () => {
+      const res = await create(fay, {
+        type: 'embed',
+        title: 'Video',
+        url: 'https://youtu.be/dQw4w9WgXcQ?si=tracking',
+      }).expect(201);
+      expect(res.body.data).toMatchObject({ type: 'embed', title: 'Video', url: YT_PAGE, embedUrl: YT_EMBED, featured: false });
+
+      const spotify = await create(fay, {
+        type: 'embed',
+        title: 'Track',
+        url: 'https://open.spotify.com/intl-de/track/4uLU6hMCjMI75M1A2tKUQC?si=x',
+      }).expect(201);
+      expect(spotify.body.data.embedUrl).toBe('https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC');
+      const sc = await create(fay, { type: 'embed', title: 'Song', url: 'https://soundcloud.com/artist/song' }).expect(201);
+      expect(sc.body.data.embedUrl).toBe(
+        'https://w.soundcloud.com/player/?url=https%3A%2F%2Fsoundcloud.com%2Fartist%2Fsong',
+      );
+      // Embeds are not plain links: linkCount stays 0.
+      expect((await http.get(`/trees/${treeId}`).set(as(fay)).expect(200)).body.data.linkCount).toBe(0);
+    });
+
+    it('rejects other providers and shapes with EMBED_UNSUPPORTED, and bad input with VALIDATION_FAILED', async () => {
+      for (const url of [
+        'https://vimeo.com/123456',
+        'https://www.youtube.com/@channel',
+        'https://open.spotify.com/artist/4uLU6hMCjMI75M1A2tKUQC',
+        'https://soundcloud.com/artist',
+      ]) {
+        const res = await create(fay, { type: 'embed', title: 'x', url }).expect(400);
+        expect(res.body.code).toBe('EMBED_UNSUPPORTED');
+      }
+      expect((await create(fay, { type: 'embed', title: 'x' }).expect(400)).body.code).toBe('VALIDATION_FAILED');
+      expect((await create(fay, { type: 'embed', title: 'x', url: 'nope' }).expect(400)).body.code).toBe('VALIDATION_FAILED');
+      const featured = await create(fay, { type: 'embed', title: 'x', url: YT_PAGE, featured: true }).expect(400);
+      expect(featured.body.code).toBe('LINK_FIELDS_INVALID');
+      // The client cannot supply the embed URL itself.
+      await create(fay, { type: 'embed', title: 'x', url: YT_PAGE, embedUrl: 'https://evil.example' }).expect(400);
+    });
+
+    it('updates title and re-derives both URLs; owner-only; rejects other providers', async () => {
+      const id = (await create(fay, { type: 'embed', title: 'Old', url: YT_PAGE }).expect(201)).body.data.id;
+      const path = `/trees/${treeId}/links/${id}`;
+      await http.patch(path).send({ title: 'New' }).expect(401);
+      await http.patch(path).set(as(bob)).send({ title: 'New' }).expect(403);
+
+      const renamed = await http.patch(path).set(as(fay)).send({ title: 'New' }).expect(200);
+      expect(renamed.body.data).toMatchObject({ title: 'New', url: YT_PAGE, embedUrl: YT_EMBED });
+
+      const moved = await http
+        .patch(path)
+        .set(as(fay))
+        .send({ url: 'https://www.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf' })
+        .expect(200);
+      expect(moved.body.data.embedUrl).toBe(
+        'https://www.youtube-nocookie.com/embed/videoseries?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf',
+      );
+      const bad = await http.patch(path).set(as(fay)).send({ url: 'https://example.com/x' }).expect(400);
+      expect(bad.body.code).toBe('EMBED_UNSUPPORTED');
+      await http.patch(path).set(as(fay)).send({ featured: true }).expect(400);
+    });
+
+    it('shows the embed on the public page; the fallback /r/ link redirects to the canonical URL and counts', async () => {
+      const page = await http.get('/public/trees/fay-embeds').expect(200);
+      const embeds = page.body.data.links.filter((l: { type: string }) => l.type === 'embed');
+      expect(embeds.length).toBeGreaterThan(0);
+      expect(embeds[0]).toMatchObject({ url: expect.stringMatching(/^https:\/\//), embedUrl: expect.stringMatching(/^https:\/\//) });
+
+      const res = await http.get(`/r/${treeId}/${embeds[0].id}`).set('User-Agent', browserUa('fay-1')).expect(302);
+      expect(res.headers.location).toBe(embeds[0].url);
     });
   });
 

@@ -9,6 +9,7 @@ const link = (id: string, position: number): Link => ({
   type: 'link',
   title: id,
   url: `https://example.com/${id}`,
+  embedUrl: null,
   featured: false,
   enabled: true,
   position,
@@ -51,6 +52,7 @@ describe('LinkService', () => {
       type: 'link',
       title: 'Site',
       url: 'https://example.com',
+      embedUrl: null,
       featured: false,
       enabled: true,
       startsAt: null,
@@ -62,6 +64,55 @@ describe('LinkService', () => {
     await service.update('alice', 't1', 'a', { enabled: false });
     expect(dao.update).toHaveBeenCalledWith('t1', 'a', { enabled: false });
     expect(dao.findById).not.toHaveBeenCalled();
+  });
+
+  describe('embeds', () => {
+    const yt = 'https://youtu.be/dQw4w9WgXcQ?si=tracking';
+
+    it('stores the canonical page URL and the API-built embed URL, not the pasted string', async () => {
+      await service.create('alice', 't1', { type: 'embed', title: 'Video', url: yt });
+      expect(dao.create).toHaveBeenCalledWith('t1', {
+        type: 'embed',
+        title: 'Video',
+        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        embedUrl: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+        featured: false,
+        enabled: true,
+        startsAt: null,
+        endsAt: null,
+      });
+    });
+
+    it('rejects an unsupported provider with EMBED_UNSUPPORTED and creates nothing', async () => {
+      await expect(
+        service.create('alice', 't1', {
+          type: 'embed',
+          title: 'x',
+          url: 'https://vimeo.com/123456',
+        }),
+      ).rejects.toMatchObject({ response: { code: 'EMBED_UNSUPPORTED' } });
+      expect(dao.create).not.toHaveBeenCalled();
+    });
+
+    it('cannot be featured', async () => {
+      await expect(service.create('alice', 't1', { type: 'embed', title: 'x', url: yt, featured: true })).rejects.toMatchObject({
+        response: { code: 'LINK_FIELDS_INVALID' },
+      });
+    });
+
+    it('re-derives both URLs when the url of an embed is edited, and rejects other providers', async () => {
+      dao.findById.mockResolvedValue({ ...link('e', 0), type: 'embed' });
+      await service.update('alice', 't1', 'e', {
+        url: 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC',
+      });
+      expect(dao.update).toHaveBeenCalledWith('t1', 'e', {
+        url: 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC',
+        embedUrl: 'https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC',
+      });
+      await expect(service.update('alice', 't1', 'e', { url: 'https://example.com/x' })).rejects.toMatchObject({
+        response: { code: 'EMBED_UNSUPPORTED' },
+      });
+    });
   });
 
   describe('types and featured', () => {

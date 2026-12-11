@@ -20,7 +20,7 @@ Error (`errors` only for validation failures):
 { "status": 400, "code": "VALIDATION_FAILED", "msg": "Validation failed", "data": null, "errors": ["name must be ..."] }
 ```
 
-Common error codes: `TREE_NOT_FOUND`, `TREE_FORBIDDEN` (403), `TREE_NAME_TAKEN` (409), `TREE_NAME_RESERVED`, `TREE_LIMIT_REACHED`, `LINK_NOT_FOUND`, `LINK_LIMIT_REACHED` (100 rows per page, headers and dividers included), `LINK_ORDER_MISMATCH`, `INVALID_SCHEDULE` (400, link end not after its start), `LINK_FIELDS_INVALID` (400, a field the link's type cannot have), `USER_NOT_FOUND`, `TOO_MANY_REQUESTS` (429).
+Common error codes: `TREE_NOT_FOUND`, `TREE_FORBIDDEN` (403), `TREE_NAME_TAKEN` (409), `TREE_NAME_RESERVED`, `TREE_LIMIT_REACHED`, `LINK_NOT_FOUND`, `LINK_LIMIT_REACHED` (100 rows per page, headers and dividers included), `LINK_ORDER_MISMATCH`, `INVALID_SCHEDULE` (400, link end not after its start), `LINK_FIELDS_INVALID` (400, a field the link's type cannot have), `EMBED_UNSUPPORTED` (400, an embed URL that is not a YouTube/Spotify/SoundCloud video, track, album or playlist), `USER_NOT_FOUND`, `TOO_MANY_REQUESTS` (429).
 
 Unknown body fields are rejected (400).
 
@@ -28,7 +28,7 @@ Unknown body fields are rejected (400).
 
 ```ts
 Tree   { id, ownerUid, name, title, bio, avatarUrl|null, socials, theme, hideFromSearch, views, clicks, linkCount, createdAt, updatedAt }   // linkCount: plain links only, not headers or dividers
-Link   { id, type: link|header|divider, title, url, featured, enabled, position, clicks, startsAt|null, endsAt|null, createdAt, updatedAt }
+Link   { id, type: link|header|divider|embed, title, url, embedUrl|null, featured, enabled, position, clicks, startsAt|null, endsAt|null, createdAt, updatedAt }
 User   { uid, displayName, email, phone, photoURL, createdAt, updatedAt, lastLoginAt }
 Theme  { preset: classic|midnight|sunset|forest|ocean|mono,
          buttonStyle: rounded|pill|square|outline,
@@ -61,14 +61,16 @@ Dates are ISO strings. Tree names: 3-30 of `a-z 0-9 _ -`, lowercased by the API,
 | `PATCH /trees/:id/links/:linkId` | `{ title?, url?, featured?, enabled?, startsAt?: time\|null, endsAt?: time\|null }` | `Link`. `null` clears a time. The schedule and the type rules are checked against the stored link. `type` cannot change. |
 | `DELETE /trees/:id/links/:linkId` | | `{ id }` |
 | `GET /trees/:id/analytics` | `?days=1..90` (default 30) | `{ range{from,to,days}, totals{views,clicks}, period{views,visitors,clicks}, daily[{date,views,visitors,clicks}], breakdowns{referrers,devices,countries}, links[{id,title,enabled,clicks,periodClicks}] }`. See "Analytics". `links` lists type `link` only; `clicks` is all-time, `periodClicks` the sum over the range (a link's click-through rate is `periodClicks / period.views`). |
-| `GET /public/trees/:name` *public* | | `{ tree{id,name,title,bio,avatarUrl,socials,theme,hideFromSearch,updatedAt}, links[{id,type,title,url,featured}] }`. Live links only (see "Link scheduling"), in order; the schedule itself is not exposed. The site renders `noindex` when `hideFromSearch`. |
+| `GET /public/trees/:name` *public* | | `{ tree{id,name,title,bio,avatarUrl,socials,theme,hideFromSearch,updatedAt}, links[{id,type,title,url,embedUrl,featured}] }`. Live links only (see "Link scheduling"), in order; the schedule itself is not exposed. The site renders `noindex` when `hideFromSearch`. |
 | `GET /public/sitemap` *public* | | `{ pages[{name, updatedAt}] }`: every page whose owner has not turned on `hideFromSearch` (at most 50,000). Feeds the public site's `sitemap.xml`. |
 | `POST /public/trees/:name/view` *public* → 202 | optional `{ referrer?: string }` (≤ 2048), JSON or form-encoded | `null`. Counts a page view, except from bots and repeats (see "Analytics"). `referrer` is the page's `document.referrer` (`''` = direct); without it the `Referer` header is used. |
-| `GET /r/:treeId/:linkId` *public* | | **302** to the link URL after counting a click (not for bots or repeats); 404 JSON (`LINK_NOT_FOUND`) if missing, not live (disabled or outside its schedule), or a header or divider. |
+| `GET /r/:treeId/:linkId` *public* | | **302** to the link URL after counting a click (not for bots or repeats); 404 JSON (`LINK_NOT_FOUND`) if missing, not live (disabled or outside its schedule), or a header or divider. An embed redirects to its canonical page URL (the embed's fallback link) and counts a click like a link. |
 
 ### Link types
 
-`type` is `link` (default), `header` (a section title) or `divider` (a rule), fixed at creation. `link` needs `title` and `url`; `header` needs `title` and has no `url`; `divider` has neither (sending one is `LINK_FIELDS_INVALID`, a missing required one `VALIDATION_FAILED`). Headers and dividers are returned with `url: ''` (dividers also `title: ''`), are never clickable (`/r/` is a 404) and count no clicks. `featured` (default `false`) highlights a button; only a `link` can be `true`. Links stored before these fields existed read as `type: 'link'`, `featured: false`. Enabling and scheduling work the same for every type.
+`type` is `link` (default), `header` (a section title), `divider` (a rule) or `embed` (a player), fixed at creation. `link` needs `title` and `url`; `header` needs `title` and has no `url`; `divider` has neither (sending one is `LINK_FIELDS_INVALID`, a missing required one `VALIDATION_FAILED`). Headers and dividers are returned with `url: ''` (dividers also `title: ''`), are never clickable (`/r/` is a 404) and count no clicks. `featured` (default `false`) highlights a button; only a `link` can be `true`. Links stored before these fields existed read as `type: 'link'`, `featured: false`. Enabling and scheduling work the same for every type.
+
+An **embed** needs `title` and `url`: a YouTube video (`watch?v=`, `youtu.be/`, `shorts/`, `live/`, `embed/`) or playlist, a Spotify track, album or playlist, or a SoundCloud track or set. Any other host, kind (channel, artist, episode, profile, short link) or shape is `400 EMBED_UNSUPPORTED`; a missing or non-URL `url` is `VALIDATION_FAILED`; `featured: true` is `LINK_FIELDS_INVALID`. The API rebuilds two URLs from the ids it parsed, ignoring the rest of the pasted string (tracking parameters, timestamps): `url` is the canonical page URL (e.g. `https://www.youtube.com/watch?v=ID`), and `embedUrl` the iframe `src` (`https://www.youtube-nocookie.com/embed/ID`, `https://open.spotify.com/embed/track/ID`, `https://w.soundcloud.com/player/?url=…`). `embedUrl` is read-only (sending it is a 400) and `null` for other types. `PATCH` with a new `url` re-derives both; the type never changes. Clients must render only `embedUrl` in a sandboxed iframe and use `url` for the fallback link, which should point at `/r/:treeId/:linkId` so a click is counted; the embed itself counts no clicks. Embeds count toward the 100-row cap but not toward `linkCount`, and are left out of the analytics `links` list (their fallback clicks still count in the totals).
 
 ### Link scheduling
 

@@ -33,6 +33,7 @@ const link = (
   type: 'link',
   title: id,
   url,
+  embedUrl: null,
   featured: false,
   enabled,
   position: 0,
@@ -98,8 +99,8 @@ describe('PublicService', () => {
         updatedAt: null,
       });
       expect(res.links).toEqual([
-        { id: 'a', type: 'link', title: 'a', url: 'https://a.example.com', featured: false },
-        { id: 'c', type: 'link', title: 'c', url: 'https://c.example.com', featured: false },
+        { id: 'a', type: 'link', title: 'a', url: 'https://a.example.com', embedUrl: null, featured: false },
+        { id: 'c', type: 'link', title: 'c', url: 'https://c.example.com', embedUrl: null, featured: false },
       ]);
     });
 
@@ -112,9 +113,29 @@ describe('PublicService', () => {
       ]);
       const res = await service.getTree('alice');
       expect(res.links).toEqual([
-        { id: 'h', type: 'header', title: 'Shop', url: '', featured: false },
-        { id: 'f', type: 'link', title: 'f', url: 'https://f.example.com', featured: true },
-        { id: 'd', type: 'divider', title: '', url: '', featured: false },
+        { id: 'h', type: 'header', title: 'Shop', url: '', embedUrl: null, featured: false },
+        { id: 'f', type: 'link', title: 'f', url: 'https://f.example.com', embedUrl: null, featured: true },
+        { id: 'd', type: 'divider', title: '', url: '', embedUrl: null, featured: false },
+      ]);
+    });
+
+    it('exposes the API-built embed URL of an embed next to its canonical page URL', async () => {
+      const embed = {
+        ...link('e', true, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'),
+        type: 'embed' as const,
+        embedUrl: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+      };
+      links.list.mockResolvedValue([embed]);
+      const res = await service.getTree('alice');
+      expect(res.links).toEqual([
+        {
+          id: 'e',
+          type: 'embed',
+          title: 'e',
+          url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+          embedUrl: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+          featured: false,
+        },
       ]);
     });
 
@@ -149,6 +170,7 @@ describe('PublicService', () => {
           id: 'window',
           type: 'link',
           title: 'window',
+          embedUrl: null,
           url: 'https://window.example.com',
           featured: false,
         });
@@ -193,6 +215,17 @@ describe('PublicService', () => {
   });
 
   describe('resolveClick', () => {
+    it('redirects an embed (its fallback link) to the canonical page URL and counts it', async () => {
+      links.findById.mockResolvedValue({
+        ...link('e', true, 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC'),
+        type: 'embed',
+      });
+      await expect(service.resolveClick('tree1', 'e', visitor)).resolves.toBe(
+        'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC',
+      );
+      expect(analytics.recordClick).toHaveBeenCalled();
+    });
+
     it('counts and returns the URL', async () => {
       await expect(service.resolveClick('tree1', 'a', visitor)).resolves.toBe('https://a.example.com');
       expect(analytics.recordClick).toHaveBeenCalledWith(

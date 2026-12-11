@@ -3,17 +3,19 @@ import { coded } from '../../common/errors';
 import { TreeService } from '../tree/tree.service';
 import { LinkDaoService } from './link.dao.service';
 import { CreateLinkDto, UpdateLinkDto } from './link.dto';
+import { requireEmbed } from './link.embed';
 import { assertValidSchedule } from './link.schedule';
 import { Link, LinkPatch, LinkType } from './link.types';
 
 /**
- * Headers have a title but no url; dividers have neither. Only plain links can be featured.
+ * Headers have a title but no url; dividers have neither; embeds have both. Only plain links can be
+ * featured.
  * Throws LINK_FIELDS_INVALID for a field the type cannot have.
  */
 function assertFieldsFitType(type: LinkType, fields: Pick<LinkPatch, 'title' | 'url' | 'featured'>): void {
   if (type === 'link') return;
   const extra = [
-    fields.url !== undefined && 'url',
+    fields.url !== undefined && type !== 'embed' && 'url',
     type === 'divider' && fields.title !== undefined && 'title',
     fields.featured === true && 'featured',
   ].filter(Boolean);
@@ -42,11 +44,14 @@ export class LinkService {
     const startsAt = dto.startsAt ?? null;
     const endsAt = dto.endsAt ?? null;
     assertValidSchedule(startsAt, endsAt);
+    // Embeds store the canonical page URL and the iframe URL, both rebuilt from the parsed id.
+    const embed = type === 'embed' ? requireEmbed(dto.url ?? '') : null;
     return this.dao.create(treeId, {
       type,
-      // The DTO requires a title (except for dividers) and a url for links.
+      // The DTO requires a title (except for dividers) and a url for links and embeds.
       title: dto.title ?? '',
-      url: dto.url ?? '',
+      url: embed?.url ?? dto.url ?? '',
+      embedUrl: embed?.embedUrl ?? null,
       featured: dto.featured ?? false,
       enabled: dto.enabled ?? true,
       startsAt,
@@ -63,7 +68,11 @@ export class LinkService {
     if (dto.enabled !== undefined) patch.enabled = dto.enabled;
     if (dto.startsAt !== undefined) patch.startsAt = dto.startsAt;
     if (dto.endsAt !== undefined) patch.endsAt = dto.endsAt;
-    await this.assertPatchFitsStored(treeId, linkId, patch);
+    const stored = await this.assertPatchFitsStored(treeId, linkId, patch);
+    if (stored?.type === 'embed' && patch.url !== undefined) {
+      const { url, embedUrl } = requireEmbed(patch.url);
+      Object.assign(patch, { url, embedUrl });
+    }
     return this.dao.update(treeId, linkId, patch);
   }
 
@@ -71,12 +80,17 @@ export class LinkService {
    * Validates the link as it will be once `patch` is applied: its fields fit its type, and its schedule
    * has end > start. Reads the stored link (once) only when the patch touches a type-dependent field or
    * sets one time and leaves the other as it is. A missing link is left to `dao.update` (404).
+   * Returns the stored link when it was read (null otherwise).
    */
-  private async assertPatchFitsStored(treeId: string, linkId: string, patch: LinkPatch) {
+  private async assertPatchFitsStored(
+    treeId: string,
+    linkId: string,
+    patch: LinkPatch,
+  ): Promise<Link | null> {
     let { startsAt, endsAt } = patch;
     const checksType = patch.title !== undefined || patch.url !== undefined || patch.featured === true;
     const checksSchedule = Boolean(startsAt || endsAt);
-    if (!checksType && !checksSchedule) return;
+    if (!checksType && !checksSchedule) return null;
 
     const needsStored = checksType || startsAt === undefined || endsAt === undefined;
     const stored = needsStored ? await this.dao.findById(treeId, linkId) : null;
@@ -86,6 +100,7 @@ export class LinkService {
       if (endsAt === undefined) endsAt = stored?.endsAt ?? null;
       assertValidSchedule(startsAt, endsAt);
     }
+    return stored;
   }
 
   async delete(uid: string, treeId: string, linkId: string): Promise<void> {

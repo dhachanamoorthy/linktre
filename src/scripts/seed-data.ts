@@ -2,6 +2,7 @@
 import { Timestamp } from 'firebase-admin/firestore';
 import { lastDays } from '../common/time';
 import type { DailyDoc } from '../module/analytics/analytics.dao.service';
+import { requireEmbed } from '../module/link/link.embed';
 import type { LinkDoc, LinkType } from '../module/link/link.types';
 import { DEFAULT_THEME, Socials, Theme } from '../module/tree/tree.constants';
 import type { TreeDoc } from '../module/tree/tree.types';
@@ -10,7 +11,9 @@ export const SEED_PASSWORD = 'password123';
 export const ANALYTICS_DAYS = 30;
 
 interface SeedLink {
-  /** Defaults to 'link'. Headers have no url, dividers neither title nor url; neither gets clicks. */
+  /**
+   * Defaults to 'link'. Headers have no url, dividers neither title nor url; embeds take a YouTube/Spotify/SoundCloud `url` (the
+   * embed URL is derived); none of them gets clicks. */
   type?: LinkType;
   title?: string;
   url?: string;
@@ -70,6 +73,12 @@ export const SEED_USERS: SeedUser[] = [
         links: [
           { title: 'Latest video', url: 'https://youtube.com/watch?v=demo', featured: true, weight: 10 },
           { title: 'Weekly newsletter', url: 'https://example.com/newsletter', weight: 7 },
+          {
+            type: 'embed',
+            title: 'Watch: my latest video',
+            url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+            weight: 0,
+          },
           { type: 'header', title: 'Shop my setup', weight: 0 },
           { title: 'My gear', url: 'https://example.com/gear', weight: 4 },
           { title: 'Book a call', url: 'https://example.com/call', weight: 3 },
@@ -187,13 +196,17 @@ export function buildTree(owner: SeedUser, seed: SeedTree, now: Date = new Date(
   const inDays = (days: number | undefined) =>
     days === undefined ? null : Timestamp.fromDate(new Date(now.getTime() + days * 86_400_000));
 
+  // Embeds derive their canonical and iframe URLs with the API's own parser.
+  const embedOf = (l: SeedLink) => (l.type === 'embed' ? requireEmbed(l.url ?? '') : null);
+
   const links = seed.links.map((l, position) => ({
     id: `${seed.id}-link-${position + 1}`,
     weight: l.enabled === false || (l.type ?? 'link') !== 'link' ? 0 : l.weight,
     doc: {
       type: l.type ?? 'link',
       title: l.title ?? '',
-      url: l.url ?? '',
+      url: embedOf(l)?.url ?? l.url ?? '',
+      embedUrl: embedOf(l)?.embedUrl ?? null,
       featured: l.featured ?? false,
       enabled: l.enabled !== false,
       position,

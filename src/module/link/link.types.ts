@@ -1,7 +1,10 @@
 import type { Timestamp } from 'firebase-admin/firestore';
 
-/** `link` is a button; `header` is a section title (no url); `divider` is a rule (no title, no url). */
-export const LINK_TYPES = ['link', 'header', 'divider'] as const;
+/**
+ * `link` is a button; `header` is a section title (no url); `divider` is a rule (no title, no url);
+ * `embed` is a YouTube/Spotify/SoundCloud player (url = canonical page URL, embedUrl = iframe src).
+ */
+export const LINK_TYPES = ['link', 'header', 'divider', 'embed'] as const;
 export type LinkType = (typeof LINK_TYPES)[number];
 
 /** `trees/{treeId}/links/{linkId}` as stored. */
@@ -12,6 +15,8 @@ export interface LinkDoc {
   title: string;
   /** '' for headers and dividers. */
   url: string;
+  /** iframe src of an embed, built by the API from `url`; missing for other types. */
+  embedUrl?: string | null;
   /** Highlighted button; only meaningful for type 'link'. Missing = false. */
   featured?: boolean;
   /** Disabled links are hidden from the public page and their redirect returns 404. */
@@ -32,6 +37,8 @@ export interface Link {
   type: LinkType;
   title: string;
   url: string;
+  /** iframe src for type 'embed' (API-built), null otherwise. */
+  embedUrl: string | null;
   featured: boolean;
   enabled: boolean;
   position: number;
@@ -45,4 +52,6 @@ export interface Link {
 }
 
 /** Writable link fields (`type` is fixed at creation). For `startsAt`/`endsAt`, null clears the value. */
-export type LinkPatch = Partial<Pick<Link, 'title' | 'url' | 'featured' | 'enabled' | 'startsAt' | 'endsAt'>>;
+export type LinkPatch = Partial<
+  Pick<Link, 'title' | 'url' | 'embedUrl' | 'featured' | 'enabled' | 'startsAt' | 'endsAt'>
+>;
