@@ -20,14 +20,14 @@ Error (`errors` only for validation failures):
 { "status": 400, "code": "VALIDATION_FAILED", "msg": "Validation failed", "data": null, "errors": ["name must be ..."] }
 ```
 
-Common error codes: `TREE_NOT_FOUND`, `TREE_FORBIDDEN` (403), `TREE_NAME_TAKEN` (409), `TREE_NAME_RESERVED`, `TREE_LIMIT_REACHED`, `LINK_NOT_FOUND`, `LINK_LIMIT_REACHED`, `LINK_ORDER_MISMATCH`, `INVALID_SCHEDULE` (400, link end not after its start), `LINK_FIELDS_INVALID` (400, a field the link's type cannot have), `USER_NOT_FOUND`, `TOO_MANY_REQUESTS` (429).
+Common error codes: `TREE_NOT_FOUND`, `TREE_FORBIDDEN` (403), `TREE_NAME_TAKEN` (409), `TREE_NAME_RESERVED`, `TREE_LIMIT_REACHED`, `LINK_NOT_FOUND`, `LINK_LIMIT_REACHED` (100 rows per page, headers and dividers included), `LINK_ORDER_MISMATCH`, `INVALID_SCHEDULE` (400, link end not after its start), `LINK_FIELDS_INVALID` (400, a field the link's type cannot have), `USER_NOT_FOUND`, `TOO_MANY_REQUESTS` (429).
 
 Unknown body fields are rejected (400).
 
 ## Types
 
 ```ts
-Tree   { id, ownerUid, name, title, bio, avatarUrl|null, socials, theme, hideFromSearch, views, clicks, linkCount, createdAt, updatedAt }
+Tree   { id, ownerUid, name, title, bio, avatarUrl|null, socials, theme, hideFromSearch, views, clicks, linkCount, createdAt, updatedAt }   // linkCount: plain links only, not headers or dividers
 Link   { id, type: link|header|divider, title, url, featured, enabled, position, clicks, startsAt|null, endsAt|null, createdAt, updatedAt }
 User   { uid, displayName, email, phone, photoURL, createdAt, updatedAt, lastLoginAt }
 Theme  { preset: classic|midnight|sunset|forest|ocean|mono,

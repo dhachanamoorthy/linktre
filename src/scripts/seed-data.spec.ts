@@ -30,7 +30,7 @@ describe('seed data', () => {
     (_n, { owner, seed }) => {
       const { tree, links, daily } = buildTree(owner, seed, NOW);
       expect(tree.ownerUid).toBe(owner.uid);
-      expect(tree.linkCount).toBe(links.length);
+      expect(tree.linkCount).toBe(links.filter((l) => l.doc.type === 'link').length);
       expect(links.map((l) => l.doc.position)).toEqual(links.map((_l, i) => i));
       expect(tree.views).toBe(daily.reduce((s, d) => s + (d.views ?? 0), 0));
       expect(tree.clicks).toBe(daily.reduce((s, d) => s + (d.totalClicks ?? 0), 0));

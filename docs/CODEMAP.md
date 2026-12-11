@@ -53,7 +53,7 @@ Read this first to find where a change goes. Conventions are in [AGENTS.md](../A
 Collections and fields: "Firestore data model" in AGENTS.md. Invariants that span files:
 
 - Unique name: `treeNames/{name}` is claimed inside the transaction in `TreeDao.create`/`update`/`delete`.
-- `trees.linkCount` is kept by `LinkDao.create`/`delete` in the same transaction as the link; the 100-link cap is enforced there.
+- `trees.linkCount` (plain links only, not headers or dividers) is kept by `LinkDao.create`/`delete` in the same transaction as the link; the 100-row cap (every type) is enforced there with a `count()` query.
 - `trees.views`/`clicks` and `daily/{day}` are bumped together by `AnalyticsDao`.
 - A link is visible to visitors only when `isLive` (enabled and inside `startsAt`/`endsAt`); the public page and the `/r/` redirect must both use it.
 - Owner check: always `TreeService.getOwned(uid, treeId)` first.

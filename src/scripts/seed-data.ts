@@ -223,7 +223,7 @@ export function buildTree(owner: SeedUser, seed: SeedTree, now: Date = new Date(
     hideFromSearch: seed.hideFromSearch ?? false,
     views,
     clicks,
-    linkCount: links.length,
+    linkCount: links.filter(({ doc }) => (doc.type ?? 'link') === 'link').length,
     createdAt: created,
     updatedAt: stamp,
   };
