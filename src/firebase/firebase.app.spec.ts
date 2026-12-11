@@ -25,6 +25,14 @@ describe('initFirebaseApp', () => {
     expect(app.options.projectId).toBe('demo-linktre');
   });
 
+  it.each([
+    { NODE_ENV: 'production', FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099' },
+    { K_SERVICE: 'linktre-api', FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080' },
+  ])('refuses the emulators on a production host: %o', (env) => {
+    expect(() => initFirebaseApp(env)).toThrow(/production host/);
+    expect(getApps()).toHaveLength(0);
+  });
+
   it('uses the service-account key when all three values are set', () => {
     const app = initFirebaseApp({ PROJECT_ID: 'p', PROJECT_CLIENT_EMAIL: 'a@p.iam.gserviceaccount.com', PROJECT_KEY: KEY });
     expect(app.options.projectId).toBe('p');

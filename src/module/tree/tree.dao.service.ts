@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
   DocumentSnapshot,
   FieldValue,
@@ -9,7 +9,7 @@ import {
 import { coded } from '../../common/errors';
 import { toIso } from '../../common/time';
 import { COLLECTIONS, FIRESTORE } from '../../firebase/firebase.constants';
-import { DEFAULT_THEME } from './tree.constants';
+import { DEFAULT_THEME, MAX_TREES_PER_USER } from './tree.constants';
 import { SitemapEntry, Tree, TreeDoc, TreeNameDoc, TreePatch } from './tree.types';
 
 /** Firestore access for `trees` and `treeNames`. No ownership checks here: see TreeService. */
@@ -69,22 +69,16 @@ export class TreeDaoService {
       .map((doc) => ({ name: doc.get('name') as string, updatedAt: toIso(doc.get('updatedAt')) }));
   }
 
-  async countByOwner(ownerUid: string): Promise<number> {
-    const agg = await this.db
-      .collection(COLLECTIONS.trees)
-      .where('ownerUid', '==', ownerUid)
-      .count()
-      .get();
-    return agg.data().count;
-  }
-
   /** Tree id for a public name, or null. `name` must already match TREE_NAME_PATTERN. */
   async findIdByName(name: string): Promise<string | null> {
     const snap = await this.nameRef(name).get();
     return snap.exists ? (snap.data() as TreeNameDoc).treeId : null;
   }
 
-  /** Claims the name and creates the tree in one transaction, so names stay unique. */
+  /**
+   * Claims the name and creates the tree in one transaction, so names stay unique and parallel
+   * requests cannot take an owner past MAX_TREES_PER_USER (the count is read in the transaction).
+   */
   async create(ownerUid: string, name: string, title: string): Promise<Tree> {
     const treeRef = this.db.collection(COLLECTIONS.trees).doc();
     const nameRef = this.nameRef(name);
@@ -106,6 +100,12 @@ export class TreeDaoService {
     };
 
     await this.db.runTransaction(async (tx) => {
+      const owned = await tx.get(this.db.collection(COLLECTIONS.trees).where('ownerUid', '==', ownerUid).count());
+      if (owned.data().count >= MAX_TREES_PER_USER) {
+        throw new BadRequestException(
+          coded('TREE_LIMIT_REACHED', `You can have at most ${MAX_TREES_PER_USER} pages`),
+        );
+      }
       const taken = await tx.get(nameRef);
       if (taken.exists) {
         throw new ConflictException(coded('TREE_NAME_TAKEN', `The name "${name}" is taken`));

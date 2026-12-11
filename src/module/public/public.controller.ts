@@ -8,10 +8,9 @@ import {
   Param,
   Post,
   Res,
-  UseGuards,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { Public, ResponseMessage } from '../../common/decorators';
 import type { VisitRequest } from '../analytics/visit';
@@ -35,10 +34,9 @@ const Visitor = createParamDecorator((_data: unknown, ctx: ExecutionContext): Vi
   };
 });
 
-/** Routes used by the public page and its visitors. No token, rate-limited per IP. */
+/** Routes used by the public page and its visitors. No token, rate-limited per IP (UserThrottlerGuard). */
 @ApiTags('Public')
 @Public()
-@UseGuards(ThrottlerGuard)
 @Controller()
 export class PublicController {
   constructor(private readonly publicService: PublicService) {}

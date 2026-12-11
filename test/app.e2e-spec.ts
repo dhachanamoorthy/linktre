@@ -927,6 +927,58 @@ describe('Linkpost API (e2e)', () => {
     });
   });
 
+  describe('hardening', () => {
+    it('keeps the 10-page limit under parallel creates', async () => {
+      const hana = await signUp('hana@example.com');
+      const statuses = await Promise.all(
+        Array.from({ length: 15 }, (_, i) =>
+          request(app.getHttpServer()).post('/trees').set(as(hana)).send({ name: `hana-${i}` }).then((r) => r.status),
+        ),
+      );
+      const list = await http.get('/trees').set(as(hana)).expect(200);
+      expect(list.body.data.length).toBeLessThanOrEqual(10);
+      expect(statuses.filter((s) => s === 201)).toHaveLength(list.body.data.length);
+    });
+
+    it('404s for ids that cannot exist, before Firestore sees them', async () => {
+      const tree = await http.post('/trees').set(as(bob)).send({ name: 'bob-ids' }).expect(201);
+      const id = tree.body.data.id as string;
+      for (const path of ['/trees/__x__', `/trees/..%2Ftrees%2F${id}`, `/trees/${id}%2Flinks%2Fx`, '/trees/__x__/analytics']) {
+        const res = await http.get(path).set(as(bob)).expect(404);
+        expect(res.body.code).toBe('TREE_NOT_FOUND');
+      }
+      const link = await http.patch(`/trees/${id}/links/__x__`).set(as(bob)).send({ title: 'x' }).expect(404);
+      expect(link.body.code).toBe('LINK_NOT_FOUND');
+      await http.delete(`/trees/${id}/links/a%2Fb`).set(as(bob)).expect(404);
+      await http.get(`/r/${id}/__x__`).expect(404);
+    });
+
+    it('rate-limits signed-in routes per user, not per IP', async () => {
+      const frank = await signUp('frank@example.com');
+      const ivan = await signUp('ivan@example.com');
+      let status = 0;
+      for (let i = 0; i < 130 && status !== 429; i++) {
+        status = (await http.get('/trees').set(as(frank))).status;
+      }
+      expect(status).toBe(429);
+      const res = await http.get('/trees').set(as(frank)).expect(429);
+      expect(res.body.code).toBe('TOO_MANY_REQUESTS');
+      // Same IP, another account: its own budget.
+      await http.get('/trees').set(as(ivan)).expect(200);
+    });
+
+    it('sends security headers and hides the framework', async () => {
+      for (const path of ['/health', '/no-such-route', '/trees']) {
+        const res = await http.get(path);
+        expect(res.headers['x-powered-by']).toBeUndefined();
+        expect(res.headers['x-content-type-options']).toBe('nosniff');
+        expect(res.headers['x-frame-options']).toBe('DENY');
+        expect(res.headers['content-security-policy']).toBe("frame-ancestors 'none'");
+        expect(res.headers['strict-transport-security']).toContain('max-age=');
+      }
+    });
+  });
+
   describe('auth user migration', () => {
     it('creates missing profiles, clears the legacy claim and is idempotent', async () => {
       const auth = getAuth(initFirebaseApp());

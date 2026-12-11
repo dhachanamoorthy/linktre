@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger'
 import type { AuthUser } from '../../common/auth-user';
 import { CurrentUser, ResponseMessage } from '../../common/decorators';
 import { coded } from '../../common/errors';
+import { TreeIdPipe } from '../../common/ids';
 import { AnalyticsService } from './analytics.service';
 
 /**
@@ -27,7 +28,7 @@ export class AnalyticsController {
   @ApiOperation({ summary: 'Views and clicks: totals, daily series and per-link clicks' })
   @ApiQuery({ name: 'days', required: false, description: '1-90, default 30' })
   @ResponseMessage('ANALYTICS_FETCHED', 'Analytics fetched')
-  get(@CurrentUser() user: AuthUser, @Param('treeId') treeId: string, @Query('days') days?: string) {
+  get(@CurrentUser() user: AuthUser, @Param('treeId', TreeIdPipe) treeId: string, @Query('days') days?: string) {
     return this.analytics.forTree(user.uid, treeId, parseDays(days));
   }
 }

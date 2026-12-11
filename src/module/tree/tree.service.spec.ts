@@ -1,5 +1,4 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { MAX_TREES_PER_USER } from './tree.constants';
 import { TreeDaoService } from './tree.dao.service';
 import { TreeService } from './tree.service';
 import { Tree } from './tree.types';
@@ -23,13 +22,12 @@ const tree = (overrides: Partial<Tree> = {}): Tree => ({
 });
 
 describe('TreeService', () => {
-  let dao: jest.Mocked<Pick<TreeDaoService, 'findById' | 'countByOwner' | 'create' | 'update' | 'findIdByName' | 'delete'>>;
+  let dao: jest.Mocked<Pick<TreeDaoService, 'findById' | 'create' | 'update' | 'findIdByName' | 'delete'>>;
   let service: TreeService;
 
   beforeEach(() => {
     dao = {
       findById: jest.fn(),
-      countByOwner: jest.fn().mockResolvedValue(0),
       create: jest.fn(),
       update: jest.fn(),
       findIdByName: jest.fn().mockResolvedValue(null),
@@ -61,13 +59,6 @@ describe('TreeService', () => {
         BadRequestException,
       );
       expect(dao.create).not.toHaveBeenCalled();
-    });
-
-    it('enforces the per-user tree limit', async () => {
-      dao.countByOwner.mockResolvedValue(MAX_TREES_PER_USER);
-      await expect(service.create('alice', { name: 'another' })).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
     });
 
     it('defaults the title to the name', async () => {

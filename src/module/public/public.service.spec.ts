@@ -246,7 +246,8 @@ describe('PublicService', () => {
 
     it('rejects malformed ids without a lookup', async () => {
       await expect(service.resolveClick('../x', 'a', visitor)).rejects.toBeInstanceOf(NotFoundException);
-      await expect(service.resolveClick('tree1', 'a-b', visitor)).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.resolveClick('tree1', 'a/b', visitor)).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.resolveClick('__x__', 'a', visitor)).rejects.toBeInstanceOf(NotFoundException);
       expect(links.findById).not.toHaveBeenCalled();
     });
   });

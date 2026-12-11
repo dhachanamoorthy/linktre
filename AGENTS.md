@@ -82,7 +82,8 @@ There are no composite indexes: queries are single-field and small results are s
 
 - Layers per module: `controller` → `service` (rules, ownership) → `dao.service` (Firestore only). DAO methods return API shapes (`Tree`, `Link`, `User`) with ISO date strings, built by a static `toX(snapshot)`.
 - **Every owner-only operation goes through `TreeService.getOwned(uid, treeId)`**, which throws 404/403. Never take a user id from the URL or body; use `@CurrentUser()`.
-- Routes are authenticated by default. Mark public ones `@Public()` and add `@UseGuards(ThrottlerGuard)`.
+- Routes are authenticated by default; mark public ones `@Public()`. Every route is rate-limited by the global `UserThrottlerGuard` (per user when signed in, else per IP; 120/min per route); tighten a public route with `@Throttle`, opt out with `@SkipThrottle()`.
+- Route params that are document ids use `TreeIdPipe` / `LinkIdPipe` (`common/ids.ts`): `@Param('treeId', TreeIdPipe)`. Never pass an unchecked id to `.doc()`.
 - Controllers return plain data; `ResponseInterceptor` wraps it as `{ status, code, msg, data }`. Set code/msg with `@ResponseMessage('CODE', 'Message')`. Don't use `@Res()` except for the redirect.
 - Errors: throw Nest HTTP exceptions with `coded('MACHINE_CODE', 'Human message')`; the filter makes `{ status, code, msg, data: null, errors? }`.
 - DTOs use class-validator; the global pipe has `whitelist` + `forbidNonWhitelisted`, so unknown fields are a 400. Normalise input with `@Transform` (trim, lowercase names).
@@ -116,7 +117,8 @@ Google Cloud Run (recommended, short wake-up): `Dockerfile` plus [docs/deploy-cl
 
 ## Known limitations
 
-- Rate limiting is in memory, per instance.
+- Rate limiting is in memory, per instance. Per-IP limits rely on `trust proxy` 1 (main.ts), right for Cloud Run and Render (one proxy); on a host with no proxy or several, `X-Forwarded-For` could be spoofed.
+- Emulator mode (`FIRESTORE_EMULATOR_HOST` / `FIREBASE_AUTH_EMULATOR_HOST`) is refused when `NODE_ENV=production` or on Cloud Run (`K_SERVICE`): the Auth emulator trusts unsigned tokens. Running the Docker image against emulators needs `NODE_ENV` overridden.
 - Views and clicks are de-duplicated per visitor (IP + user agent) for 30 minutes and per UTC day for unique visitors, so people sharing an IP and browser version count once, and a visit across UTC midnight counts twice. Bot filtering is by user agent only.
 - Countries are `unknown` unless `ANALYTICS_COUNTRY_HEADER` is set; Cloud Run itself sets no country header, so that needs a CDN or load balancer that adds one (and overwrites it, since clients can send any header).
 - `trust proxy` is 1 hop (Cloud Run's front end). Behind another proxy such as Cloudflare, `req.ip` becomes the proxy's IP, so visitors behind the same edge node merge in the de-duplication and the rate limiter. Follow-up: make the hop count (or Cloudflare's `CF-Connecting-IP`) configurable.

@@ -1,8 +1,9 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
 import type { AuthUser } from '../../common/auth-user';
 import { CurrentUser, Public, ResponseMessage } from '../../common/decorators';
+import { TreeIdPipe } from '../../common/ids';
 import { CreateTreeDto, UpdateTreeDto } from './tree.dto';
 import { TreeService } from './tree.service';
 
@@ -27,7 +28,6 @@ export class TreeController {
   }
 
   @Public()
-  @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @Get('names/:name/available')
   @ApiOperation({ summary: 'Whether a tree name can be used (public)' })
@@ -38,21 +38,21 @@ export class TreeController {
 
   @Get(':id')
   @ResponseMessage('TREE_FETCHED', 'Page fetched')
-  get(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+  get(@CurrentUser() user: AuthUser, @Param('id', TreeIdPipe) id: string) {
     return this.trees.getOwned(user.uid, id);
   }
 
   @Patch(':id')
   @ApiOperation({ summary: 'Rename or change profile, socials and theme' })
   @ResponseMessage('TREE_UPDATED', 'Page updated')
-  update(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: UpdateTreeDto) {
+  update(@CurrentUser() user: AuthUser, @Param('id', TreeIdPipe) id: string, @Body() dto: UpdateTreeDto) {
     return this.trees.update(user.uid, id, dto);
   }
 
   @Delete(':id')
   @ApiOperation({ summary: 'Delete a tree with its links and analytics' })
   @ResponseMessage('TREE_DELETED', 'Page deleted')
-  async delete(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+  async delete(@CurrentUser() user: AuthUser, @Param('id', TreeIdPipe) id: string) {
     await this.trees.delete(user.uid, id);
     return { id };
   }
