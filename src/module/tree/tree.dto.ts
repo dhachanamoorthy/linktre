@@ -1,6 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
+  IsEmail,
   IsHexColor,
   IsIn,
   IsOptional,
@@ -21,6 +22,7 @@ import {
   type ThemePreset,
   TREE_NAME_PATTERN,
   TREE_NAME_RULE,
+  WHATSAPP_PATTERN,
 } from './tree.constants';
 
 const normaliseName = ({ value }: { value: unknown }) =>
@@ -51,7 +53,21 @@ export class ThemeDto {
   background?: string | null;
 }
 
-/** Each value is a full http(s) URL; omit a key (or send "") to remove it. */
+/**
+ * Spaces, dots, dashes and brackets are dropped and a missing `+` is added, so `+1 (555) 555-0100` and
+ * `15555550100` both become `+15555550100`. Empty clears it.
+ */
+const normaliseWhatsapp = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const digits = value.replace(/[\s().-]/g, '');
+  if (!digits) return undefined;
+  return digits.startsWith('+') ? digits : `+${digits}`;
+};
+
+/**
+ * Each value is a full http(s) URL, except `email` (an address) and `whatsapp` (a phone number in
+ * international format); omit a key (or send "") to remove it.
+ */
 export class SocialsDto {
   @IsOptional() @Transform(emptyToUndefined) @IsUrl(LINK_URL_OPTIONS) @MaxLength(300)
   instagram?: string;
@@ -76,6 +92,29 @@ export class SocialsDto {
 
   @IsOptional() @Transform(emptyToUndefined) @IsUrl(LINK_URL_OPTIONS) @MaxLength(300)
   website?: string;
+
+  @IsOptional() @Transform(emptyToUndefined) @IsUrl(LINK_URL_OPTIONS) @MaxLength(300)
+  threads?: string;
+
+  @IsOptional() @Transform(emptyToUndefined) @IsUrl(LINK_URL_OPTIONS) @MaxLength(300)
+  twitch?: string;
+
+  @IsOptional() @Transform(emptyToUndefined) @IsUrl(LINK_URL_OPTIONS) @MaxLength(300)
+  spotify?: string;
+
+  /** Phone number in international format, e.g. `+15555550100`; stored as `+<digits>`. */
+  @IsOptional()
+  @Transform(normaliseWhatsapp)
+  @IsString()
+  @Matches(WHATSAPP_PATTERN, { message: 'whatsapp must be a phone number in international format, e.g. +15555550100' })
+  whatsapp?: string;
+
+  /** Email address, shown as a mailto: link. */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() || undefined : value))
+  @IsEmail()
+  @MaxLength(254)
+  email?: string;
 }
 
 export class CreateTreeDto {

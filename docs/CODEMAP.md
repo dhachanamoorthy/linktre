@@ -19,7 +19,7 @@ Read this first to find where a change goes. Conventions are in [AGENTS.md](../A
 | `GET /trees`, `POST /trees` | yes | `module/tree/tree.controller.ts` | `TreeService.listForOwner`, `create` | `TreeDao.findByOwner`, `create` |
 | `GET/PATCH/DELETE /trees/:id` | yes | same | `getOwned`, `update`, `delete` | `findById`, `update`, `delete` |
 | `GET /trees/names/:name/available` | public | same | `checkName` | `findIdByName` |
-| `GET/POST /trees/:treeId/links`, `PATCH/DELETE …/:linkId`, `PUT …/links/order` | yes | `module/link/link.controller.ts` | `LinkService.list/create/update/delete/reorder` (schedule check: `link.schedule.ts` `assertValidSchedule`) | `link.dao.service.ts` |
+| `GET/POST /trees/:treeId/links`, `PATCH/DELETE …/:linkId`, `PUT …/links/order` | yes | `module/link/link.controller.ts` | `LinkService.list/create/update/delete/reorder` (schedule check: `link.schedule.ts` `assertValidSchedule`; type rules: `assertFieldsFitType` in `link.service.ts`) | `link.dao.service.ts` |
 | `GET /trees/:treeId/analytics?days=` | yes | `module/analytics/analytics.controller.ts` | `AnalyticsService.forTree` | `analytics.dao.service.ts` `dailySince` |
 | `GET /public/trees/:name`, `GET /public/sitemap`, `POST /public/trees/:name/view`, `GET /r/:treeId/:linkId` | public + throttled | `module/public/public.controller.ts` | `PublicService.getTree/sitemap/recordView/resolveClick` | tree, link, analytics DAOs |
 | `GET /`, `GET /health` | public | `module/health/health.controller.ts` | none | none |
@@ -30,6 +30,7 @@ Read this first to find where a change goes. Conventions are in [AGENTS.md](../A
 |---|---|
 | Add a field to a tree | `tree.types.ts` (shape), `tree.dto.ts` (validation), `tree.dao.service.ts` (`toTree`, `update`), `tree.service.ts` if there is a rule, then `docs/api.md`, `linktre-app/src/lib/types.ts` |
 | Add a theme preset, font, button style or social key | `module/tree/tree.constants.ts` **and** `linktre-app/src/theme/presets.json`, `linktre-app/src/lib/types.ts` |
+| Add a social network | `SOCIAL_KEYS` in `tree.constants.ts`, a field in `SocialsDto` (`tree.dto.ts`; non-URL values like `whatsapp`/`email` get their own rule), then the app's `lib/types.ts`, `lib/socials.ts` (label, validation, `socialHref`), `public/SocialIcon.tsx` |
 | Change a limit (10 trees, 100 links) or reserved names | `tree.constants.ts`; the app mirrors limits in `linktre-app/server/site.ts` |
 | Add an endpoint | new method in controller + service + dao, a DTO if it has a body, an e2e case in `test/app.e2e-spec.ts` (with the 401/403 path), `docs/api.md`, `linktre-app/src/lib/api.ts` |
 | Add a module | `module/<name>/{module,controller,service,dao.service,dto,types}.ts`, import it in `app.module.ts` |
@@ -37,6 +38,7 @@ Read this first to find where a change goes. Conventions are in [AGENTS.md](../A
 | Count a new event | `analytics.dao.service.ts` (`recordView`/`recordClick` show the transaction pattern); daily docs are UTC (`common/time.ts`) |
 | Change Firestore access rules | `firestore.rules`, `storage.rules` (deploy separately, see AGENTS.md) |
 | Change the demo data | `src/scripts/seed-data.ts` (pure, unit-tested), `seed-emulators.ts` (writes to the emulators); keep in step with the data model |
+| Add a link type or a per-type rule (header, divider, featured) | `LINK_TYPES` in `link.types.ts`, `link.dto.ts` (`ValidateIf`), `assertFieldsFitType` in `link.service.ts`, `PublicService.resolveClick` (only `link` redirects), analytics `links` filter; the app's `lib/types.ts`, `LinksPanel`, `PublicPage` |
 | Change when a link is shown (schedule, enabled) | `module/link/link.schedule.ts` `isLive`, used by `PublicService.getTree` and `resolveClick`; the dashboard mirrors it in `linktre-app/src/lib/schedule.ts` |
 | Change CI or deploy | `.github/workflows/api.yml`, `Dockerfile`, `docs/deploy-cloud-run.md` |
 
@@ -62,6 +64,7 @@ Collections and fields: "Firestore data model" in AGENTS.md. Invariants that spa
 |---|---|
 | `src/**/*.service.spec.ts` | rules, with the DAO mocked |
 | `src/common/*.spec.ts` | guard, envelope, time helpers |
+| `src/module/*/*.dto.spec.ts` | DTO validation: schedule times, link types, socials (WhatsApp, email) |
 | `src/module/link/link.schedule.spec.ts` | `isLive`, schedule validation |
 | `test/app.e2e-spec.ts` | every route against the emulators |
 

@@ -7,12 +7,7 @@ Candidates for Linkpost (API `linktre` + dashboard/public pages `linktre-app`). 
 | Feature | Why | Touches |
 |---|---|---|
 | Link thumbnails / emoji icons | More visual pages | link `icon`; `LinksPanel`, `PublicPage` |
-| Section headers and dividers (link `type`) | Group links | link `type`; DTO, `PublicPage` |
-| Copy-to-clipboard and "open page" buttons | Convenience | `ShareDialog` |
 | Duplicate a page | Faster setup | `POST /trees/:id/duplicate`; `TreesPage` |
-| More socials (threads, twitch, spotify, whatsapp, email) | Common requests | `SOCIAL_KEYS` in both repos, `SocialIcon` |
-| Link highlight / "featured" style | Draw attention | link `featured`; `page.css` |
-| Per-link click-through rate | Analytics already has views and clicks | `AnalyticsService`, `AnalyticsPanel` |
 
 ## Medium (M)
 
@@ -59,6 +54,11 @@ Candidates for Linkpost (API `linktre` + dashboard/public pages `linktre-app`). 
 ## Shipped
 
 - Link scheduling (show from / until): link `startsAt`/`endsAt`, evaluated at read time by `isLive` (`link.schedule.ts`) for the public page and `/r/`; dashboard schedule dialog and status chips.
+- Copy-to-clipboard and "open page" buttons in `ShareDialog`.
+- Section headers and dividers: link `type` (`link`|`header`|`divider`, fixed at creation; missing = `link`). Not clickable (`/r/` 404s), no clicks; "Add header"/"Add divider" in `LinksPanel`; rendered by `PublicPage`.
+- Featured links: link `featured` (type `link` only); star toggle in `LinksPanel`, `.lp-featured` in `page.css`.
+- More socials: threads, twitch, spotify (URLs), whatsapp (phone number, linked as `wa.me`), email (linked as `mailto:`); `SOCIAL_KEYS` in both repos, `SocialIcon`, `lib/socials.ts`.
+- Per-link click-through rate: analytics `links[].periodClicks` (from the daily buckets already read) / `period.views`, shown in `AnalyticsPanel`.
 
 ## Making the repos AI-agent friendly
 

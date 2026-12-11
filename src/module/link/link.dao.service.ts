@@ -35,8 +35,10 @@ export class LinkDaoService {
     const d = snap.data() as LinkDoc;
     return {
       id: snap.id,
-      title: d.title,
-      url: d.url,
+      type: d.type ?? 'link',
+      title: d.title ?? '',
+      url: d.url ?? '',
+      featured: d.featured ?? false,
       enabled: d.enabled ?? true,
       position: d.position ?? 0,
       clicks: d.clicks ?? 0,
@@ -61,7 +63,7 @@ export class LinkDaoService {
   /** Appends the link after the current last one and bumps the tree's linkCount. */
   async create(
     treeId: string,
-    input: Pick<Link, 'title' | 'url' | 'enabled' | 'startsAt' | 'endsAt'>,
+    input: Pick<Link, 'type' | 'title' | 'url' | 'featured' | 'enabled' | 'startsAt' | 'endsAt'>,
   ): Promise<Link> {
     const treeRef = this.treeRef(treeId);
     const linkRef = this.links(treeId).doc();

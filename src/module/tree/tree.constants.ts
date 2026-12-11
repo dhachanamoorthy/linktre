@@ -14,6 +14,11 @@ export const SOCIAL_KEYS = [
   'github',
   'tiktok',
   'website',
+  'threads',
+  'twitch',
+  'spotify',
+  'whatsapp',
+  'email',
 ] as const;
 
 export type ThemePreset = (typeof THEME_PRESETS)[number];
@@ -31,7 +36,14 @@ export interface Theme {
   background: string | null;
 }
 
+/**
+ * Values are full http(s) URLs, except `email` (an address, shown as `mailto:`) and `whatsapp` (a phone
+ * number in international format, stored as `+<digits>` and shown as `https://wa.me/<digits>`).
+ */
 export type Socials = Partial<Record<SocialKey, string>>;
+
+/** WhatsApp number after normalising: `+`, then 7-15 digits (E.164), no leading zero. */
+export const WHATSAPP_PATTERN = /^\+[1-9]\d{6,14}$/;
 
 export const DEFAULT_THEME: Theme = {
   preset: 'classic',

@@ -391,6 +391,159 @@ describe('Linkpost API (e2e)', () => {
     });
   });
 
+  describe('section headers, dividers, featured links and socials', () => {
+    let erin: { uid: string; token: string };
+    let treeId: string;
+    const ids: Record<string, string> = {};
+    const links = (user: { token: string }) => http.post(`/trees/${treeId}/links`).set(as(user));
+
+    beforeAll(async () => {
+      erin = await signUp('erin@example.com');
+      treeId = (await http.post('/trees').set(as(erin)).send({ name: 'erin-types' }).expect(201)).body.data.id;
+    });
+
+    it('requires a token and ownership to add a header', async () => {
+      await http.post(`/trees/${treeId}/links`).send({ type: 'header', title: 'Shop' }).expect(401);
+      const res = await links(bob).send({ type: 'header', title: 'Shop' }).expect(403);
+      expect(res.body.code).toBe('TREE_FORBIDDEN');
+    });
+
+    it('creates headers, dividers and featured links; plain links default to unfeatured', async () => {
+      const header = await links(erin).send({ type: 'header', title: 'Shop' }).expect(201);
+      expect(header.body.data).toMatchObject({ type: 'header', title: 'Shop', url: '', featured: false });
+      ids.header = header.body.data.id;
+
+      const featured = await links(erin)
+        .send({ title: 'Big', url: 'https://big.example.com', featured: true })
+        .expect(201);
+      expect(featured.body.data).toMatchObject({ type: 'link', featured: true });
+      ids.featured = featured.body.data.id;
+
+      const divider = await links(erin).send({ type: 'divider' }).expect(201);
+      expect(divider.body.data).toMatchObject({ type: 'divider', title: '', url: '', featured: false });
+      ids.divider = divider.body.data.id;
+
+      const plain = await links(erin).send({ title: 'Plain', url: 'https://plain.example.com' }).expect(201);
+      expect(plain.body.data).toMatchObject({ type: 'link', featured: false });
+      ids.plain = plain.body.data.id;
+    });
+
+    it('rejects fields a type cannot have, and a link without a url', async () => {
+      for (const body of [
+        { type: 'header', title: 'H', url: 'https://x.example.com' },
+        { type: 'header', title: 'H', featured: true },
+        { type: 'divider', title: 'D' },
+      ]) {
+        const res = await links(erin).send(body).expect(400);
+        expect(res.body.code).toBe('LINK_FIELDS_INVALID');
+      }
+      for (const body of [{ title: 'No url' }, { type: 'header' }, { type: 'button', title: 'x' }]) {
+        const res = await links(erin).send(body).expect(400);
+        expect(res.body.code).toBe('VALIDATION_FAILED');
+      }
+      const patchUrl = await http
+        .patch(`/trees/${treeId}/links/${ids.header}`)
+        .set(as(erin))
+        .send({ url: 'https://x.example.com' })
+        .expect(400);
+      expect(patchUrl.body.code).toBe('LINK_FIELDS_INVALID');
+      // The type is fixed once created.
+      await http.patch(`/trees/${treeId}/links/${ids.header}`).set(as(erin)).send({ type: 'link' }).expect(400);
+      const list = await http.get(`/trees/${treeId}/links`).set(as(erin)).expect(200);
+      expect(list.body.data).toHaveLength(4);
+    });
+
+    it('edits a header title and toggles featured, owner only', async () => {
+      const renamed = await http
+        .patch(`/trees/${treeId}/links/${ids.header}`)
+        .set(as(erin))
+        .send({ title: 'Shop my setup' })
+        .expect(200);
+      expect(renamed.body.data).toMatchObject({ type: 'header', title: 'Shop my setup', url: '' });
+
+      await http.patch(`/trees/${treeId}/links/${ids.plain}`).send({ featured: true }).expect(401);
+      await http.patch(`/trees/${treeId}/links/${ids.plain}`).set(as(bob)).send({ featured: true }).expect(403);
+      const on = await http
+        .patch(`/trees/${treeId}/links/${ids.plain}`)
+        .set(as(erin))
+        .send({ featured: true })
+        .expect(200);
+      expect(on.body.data.featured).toBe(true);
+      const off = await http
+        .patch(`/trees/${treeId}/links/${ids.plain}`)
+        .set(as(erin))
+        .send({ featured: false })
+        .expect(200);
+      expect(off.body.data.featured).toBe(false);
+    });
+
+    it('reads links stored before types existed as plain, unfeatured links', async () => {
+      const now = new Date();
+      await getDb(initFirebaseApp())
+        .doc(`trees/${treeId}/links/legacyLink`)
+        .set({ title: 'Legacy', url: 'https://legacy.example.com', enabled: true, position: 99, clicks: 0, createdAt: now, updatedAt: now });
+      const list = await http.get(`/trees/${treeId}/links`).set(as(erin)).expect(200);
+      expect(list.body.data.at(-1)).toMatchObject({ id: 'legacyLink', type: 'link', featured: false });
+      await http.get(`/r/${treeId}/legacyLink`).expect(302);
+      await getDb(initFirebaseApp()).doc(`trees/${treeId}/links/legacyLink`).delete();
+    });
+
+    it('shows every type on the public page; only plain links redirect', async () => {
+      const page = await http.get('/public/trees/erin-types').expect(200);
+      expect(page.body.data.links).toEqual([
+        { id: ids.header, type: 'header', title: 'Shop my setup', url: '', featured: false },
+        { id: ids.featured, type: 'link', title: 'Big', url: 'https://big.example.com', featured: true },
+        { id: ids.divider, type: 'divider', title: '', url: '', featured: false },
+        { id: ids.plain, type: 'link', title: 'Plain', url: 'https://plain.example.com', featured: false },
+      ]);
+      for (const id of [ids.header, ids.divider]) {
+        const res = await http.get(`/r/${treeId}/${id}`).expect(404);
+        expect(res.body.code).toBe('LINK_NOT_FOUND');
+      }
+      const ok = await http.get(`/r/${treeId}/${ids.featured}`).expect(302);
+      expect(ok.headers.location).toBe('https://big.example.com');
+    });
+
+    it('reports per-link clicks for the period, without headers and dividers', async () => {
+      await http.post('/public/trees/erin-types/view').expect(202);
+      await http.post('/public/trees/erin-types/view').expect(202);
+      const stats = await http.get(`/trees/${treeId}/analytics?days=7`).set(as(erin)).expect(200);
+      // Two clicks: 'Big' and the deleted legacy link (its daily count stays in the period total).
+      expect(stats.body.data.period).toEqual({ views: 2, clicks: 2 });
+      expect(stats.body.data.links).toEqual([
+        { id: ids.featured, title: 'Big', enabled: true, clicks: 1, periodClicks: 1 },
+        { id: ids.plain, title: 'Plain', enabled: true, clicks: 0, periodClicks: 0 },
+      ]);
+    });
+
+    it('saves the new socials: URLs, a normalised WhatsApp number and an email', async () => {
+      const socials = {
+        threads: 'https://threads.net/@erin',
+        twitch: 'https://twitch.tv/erin',
+        spotify: 'https://open.spotify.com/artist/erin',
+        whatsapp: '+1 (555) 555-0100',
+        email: 'erin@example.com',
+      };
+      await http.patch(`/trees/${treeId}`).send({ socials }).expect(401);
+      await http.patch(`/trees/${treeId}`).set(as(bob)).send({ socials }).expect(403);
+      const res = await http.patch(`/trees/${treeId}`).set(as(erin)).send({ socials }).expect(200);
+      expect(res.body.data.socials).toEqual({ ...socials, whatsapp: '+15555550100' });
+      const page = await http.get('/public/trees/erin-types').expect(200);
+      expect(page.body.data.tree.socials.whatsapp).toBe('+15555550100');
+
+      for (const bad of [
+        { whatsapp: 'https://wa.me/15555550100' },
+        { whatsapp: '12345' },
+        { email: 'mailto:erin@example.com' },
+        { email: 'nope' },
+        { threads: 'threads.net/@erin' },
+      ]) {
+        const r = await http.patch(`/trees/${treeId}`).set(as(erin)).send({ socials: bad }).expect(400);
+        expect(r.body.code).toBe('VALIDATION_FAILED');
+      }
+    });
+  });
+
   describe('limits and edge cases', () => {
     let carol: { uid: string; token: string };
     let treeId: string;

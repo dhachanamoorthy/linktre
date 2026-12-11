@@ -2,7 +2,7 @@
 import { Timestamp } from 'firebase-admin/firestore';
 import { lastDays } from '../common/time';
 import type { DailyDoc } from '../module/analytics/analytics.dao.service';
-import type { LinkDoc } from '../module/link/link.types';
+import type { LinkDoc, LinkType } from '../module/link/link.types';
 import { DEFAULT_THEME, Socials, Theme } from '../module/tree/tree.constants';
 import type { TreeDoc } from '../module/tree/tree.types';
 
@@ -10,8 +10,11 @@ export const SEED_PASSWORD = 'password123';
 export const ANALYTICS_DAYS = 30;
 
 interface SeedLink {
-  title: string;
-  url: string;
+  /** Defaults to 'link'. Headers have no url, dividers neither title nor url; neither gets clicks. */
+  type?: LinkType;
+  title?: string;
+  url?: string;
+  featured?: boolean;
   enabled?: boolean;
   /** Schedule, in days from the seed time (negative = in the past). */
   startsInDays?: number;
@@ -58,12 +61,16 @@ export const SEED_USERS: SeedUser[] = [
           instagram: 'https://instagram.com/demo',
           youtube: 'https://youtube.com/@demo',
           github: 'https://github.com/demo',
+          twitch: 'https://twitch.tv/demo',
           website: 'https://example.com',
+          whatsapp: '+15555550100',
+          email: 'demo@example.com',
         },
         viewsPerDay: 60,
         links: [
-          { title: 'Latest video', url: 'https://youtube.com/watch?v=demo', weight: 10 },
+          { title: 'Latest video', url: 'https://youtube.com/watch?v=demo', featured: true, weight: 10 },
           { title: 'Weekly newsletter', url: 'https://example.com/newsletter', weight: 7 },
+          { type: 'header', title: 'Shop my setup', weight: 0 },
           { title: 'My gear', url: 'https://example.com/gear', weight: 4 },
           { title: 'Book a call', url: 'https://example.com/call', weight: 3 },
           {
@@ -72,6 +79,7 @@ export const SEED_USERS: SeedUser[] = [
             enabled: false,
             weight: 0,
           },
+          { type: 'divider', weight: 0 },
           { title: 'Press kit', url: 'https://example.com/press', weight: 1 },
           // Scheduled: hidden from the public page until then; the dashboard shows "Scheduled".
           {
@@ -162,10 +170,12 @@ export function buildTree(owner: SeedUser, seed: SeedTree, now: Date = new Date(
 
   const links = seed.links.map((l, position) => ({
     id: `${seed.id}-link-${position + 1}`,
-    weight: l.enabled === false ? 0 : l.weight,
+    weight: l.enabled === false || (l.type ?? 'link') !== 'link' ? 0 : l.weight,
     doc: {
-      title: l.title,
-      url: l.url,
+      type: l.type ?? 'link',
+      title: l.title ?? '',
+      url: l.url ?? '',
+      featured: l.featured ?? false,
       enabled: l.enabled !== false,
       position,
       clicks: 0,

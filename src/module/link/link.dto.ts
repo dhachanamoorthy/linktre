@@ -5,6 +5,7 @@ import {
   ArrayUnique,
   IsArray,
   IsBoolean,
+  IsIn,
   IsISO8601,
   IsNotEmpty,
   IsOptional,
@@ -13,8 +14,10 @@ import {
   Matches,
   MaxLength,
   ValidateBy,
+  ValidateIf,
 } from 'class-validator';
 import { LINK_URL_OPTIONS, MAX_LINKS_PER_TREE } from '../tree/tree.constants';
+import { LINK_TYPES, type LinkType } from './link.types';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -47,17 +50,30 @@ const ScheduleTime = () =>
   );
 
 export class CreateLinkDto {
+  /** Defaults to 'link'. Fixed once created. */
+  @IsOptional()
+  @IsIn(LINK_TYPES)
+  type?: LinkType;
+
+  /** Required, except for dividers, which have none (sending one is a 400 from the service). */
+  @ValidateIf((o: CreateLinkDto) => o.type !== 'divider' || o.title !== undefined)
   @Transform(trim)
   @IsString()
   @IsNotEmpty()
   @MaxLength(80)
-  title: string;
+  title?: string;
 
-  /** Full http(s) URL. */
+  /** Full http(s) URL. Required for type 'link'; headers and dividers have none. */
+  @ValidateIf((o: CreateLinkDto) => (o.type ?? 'link') === 'link' || o.url !== undefined)
   @Transform(trim)
   @IsUrl(LINK_URL_OPTIONS)
   @MaxLength(2048)
-  url: string;
+  url?: string;
+
+  /** Highlighted button. Defaults to false; only type 'link' can be featured. */
+  @IsOptional()
+  @IsBoolean()
+  featured?: boolean;
 
   /** Defaults to true. */
   @IsOptional()
@@ -86,6 +102,11 @@ export class UpdateLinkDto {
   @IsUrl(LINK_URL_OPTIONS)
   @MaxLength(2048)
   url?: string;
+
+  /** Only type 'link' can be featured. */
+  @IsOptional()
+  @IsBoolean()
+  featured?: boolean;
 
   @IsOptional()
   @IsBoolean()

@@ -12,8 +12,11 @@ export interface TreeAnalytics {
   period: { views: number; clicks: number };
   /** One entry per day in the range, oldest first, zero-filled. */
   daily: { date: string; views: number; clicks: number }[];
-  /** All-time clicks per current link, most clicked first. */
-  links: { id: string; title: string; enabled: boolean; clicks: number }[];
+  /**
+   * Current links of type 'link' (headers and dividers are left out), most clicked first. `clicks` is
+   * all-time; `periodClicks` sums the range, for a click-through rate of `periodClicks / period.views`.
+   */
+  links: { id: string; title: string; enabled: boolean; clicks: number; periodClicks: number }[];
 }
 
 @Injectable()
@@ -37,6 +40,12 @@ export class AnalyticsService {
       return { date, views: b?.views ?? 0, clicks: b?.totalClicks ?? 0 };
     });
 
+    // Per-link clicks in the range, from the same daily buckets (no extra reads).
+    const periodClicks = new Map<string, number>();
+    for (const b of buckets.values()) {
+      for (const [id, n] of Object.entries(b.clicks ?? {})) periodClicks.set(id, (periodClicks.get(id) ?? 0) + n);
+    }
+
     return {
       range: { from: keys[0], to: keys[keys.length - 1], days },
       totals: { views: tree.views, clicks: tree.clicks },
@@ -46,7 +55,14 @@ export class AnalyticsService {
       },
       daily,
       links: links
-        .map(({ id, title, enabled, clicks }) => ({ id, title, enabled, clicks }))
+        .filter((l) => l.type === 'link')
+        .map(({ id, title, enabled, clicks }) => ({
+          id,
+          title,
+          enabled,
+          clicks,
+          periodClicks: periodClicks.get(id) ?? 0,
+        }))
         .sort((a, b) => b.clicks - a.clicks),
     };
   }

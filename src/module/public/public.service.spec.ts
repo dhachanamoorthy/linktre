@@ -29,8 +29,10 @@ const link = (
   schedule: Pick<Link, 'startsAt' | 'endsAt'> = { startsAt: null, endsAt: null },
 ): Link => ({
   id,
+  type: 'link',
   title: id,
   url,
+  featured: false,
   enabled,
   position: 0,
   clicks: 9,
@@ -92,8 +94,23 @@ describe('PublicService', () => {
         updatedAt: null,
       });
       expect(res.links).toEqual([
-        { id: 'a', title: 'a', url: 'https://a.example.com' },
-        { id: 'c', title: 'c', url: 'https://c.example.com' },
+        { id: 'a', type: 'link', title: 'a', url: 'https://a.example.com', featured: false },
+        { id: 'c', type: 'link', title: 'c', url: 'https://c.example.com', featured: false },
+      ]);
+    });
+
+    it('passes headers, dividers and featured links through with their type', async () => {
+      links.list.mockResolvedValue([
+        { ...link('h', true, ''), type: 'header', title: 'Shop' },
+        { ...link('f', true), featured: true },
+        { ...link('d', true, ''), type: 'divider', title: '' },
+        { ...link('hidden-header', false, ''), type: 'header' },
+      ]);
+      const res = await service.getTree('alice');
+      expect(res.links).toEqual([
+        { id: 'h', type: 'header', title: 'Shop', url: '', featured: false },
+        { id: 'f', type: 'link', title: 'f', url: 'https://f.example.com', featured: true },
+        { id: 'd', type: 'divider', title: '', url: '', featured: false },
       ]);
     });
 
@@ -124,7 +141,13 @@ describe('PublicService', () => {
         jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
         links.list.mockResolvedValue(scheduled);
         const res = await service.getTree('alice');
-        expect(res.links[1]).toEqual({ id: 'window', title: 'window', url: 'https://window.example.com' });
+        expect(res.links[1]).toEqual({
+          id: 'window',
+          type: 'link',
+          title: 'window',
+          url: 'https://window.example.com',
+          featured: false,
+        });
       });
     });
 
@@ -164,6 +187,8 @@ describe('PublicService', () => {
       ['missing', null],
       ['disabled', link('b', false)],
       ['non-http', link('x', true, 'javascript:alert(1)')],
+      ['header', { ...link('h', true), type: 'header' as const }],
+      ['divider', { ...link('d', true, ''), type: 'divider' as const }],
     ])('404s for a %s link', async (_label, found) => {
       links.findById.mockResolvedValue(found);
       await expect(service.resolveClick('tree1', 'a')).rejects.toBeInstanceOf(NotFoundException);

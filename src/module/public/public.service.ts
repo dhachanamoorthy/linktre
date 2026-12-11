@@ -3,6 +3,7 @@ import { coded } from '../../common/errors';
 import { AnalyticsDaoService } from '../analytics/analytics.dao.service';
 import { LinkDaoService } from '../link/link.dao.service';
 import { isLive } from '../link/link.schedule';
+import type { Link } from '../link/link.types';
 import { Socials, Theme, TREE_NAME_PATTERN } from '../tree/tree.constants';
 import { TreeDaoService } from '../tree/tree.dao.service';
 import type { SitemapEntry } from '../tree/tree.types';
@@ -21,7 +22,8 @@ export interface PublicTree {
     hideFromSearch: boolean;
     updatedAt: string | null;
   };
-  links: { id: string; title: string; url: string }[];
+  /** Headers have url ''; dividers have title and url ''. `featured` is false for both. */
+  links: Pick<Link, 'id' | 'type' | 'title' | 'url' | 'featured'>[];
 }
 
 /** Firestore auto ids are 20 alphanumerics; anything else cannot be a document of ours. */
@@ -59,7 +61,7 @@ export class PublicService {
     const now = new Date();
     return {
       tree: { id, name, title, bio, avatarUrl, socials, theme, hideFromSearch, updatedAt },
-      links: links.filter((l) => isLive(l, now)).map(({ id, title, url }) => ({ id, title, url })),
+      links: links.filter((l) => isLive(l, now)).map(({ id, type, title, url, featured }) => ({ id, type, title, url, featured })),
     };
   }
 
@@ -77,8 +79,11 @@ export class PublicService {
   async resolveClick(treeId: string, linkId: string): Promise<string> {
     if (!ID_PATTERN.test(treeId) || !ID_PATTERN.test(linkId)) throw linkNotFound();
     const link = await this.links.findById(treeId, linkId);
-    // Same rule as the public page: a hidden or out-of-window link is a plain 404.
-    if (!link || !isLive(link, new Date()) || !/^https?:\/\//i.test(link.url)) throw linkNotFound();
+    // Same rule as the public page: a hidden or out-of-window link is a plain 404. Headers and dividers
+    // are not clickable.
+    if (!link || link.type !== 'link' || !isLive(link, new Date()) || !/^https?:\/\//i.test(link.url)) {
+      throw linkNotFound();
+    }
 
     try {
       await this.analytics.recordClick(treeId, linkId);
