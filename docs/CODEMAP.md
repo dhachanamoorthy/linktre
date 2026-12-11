@@ -4,7 +4,7 @@ Read this first to find where a change goes. Conventions are in [AGENTS.md](../A
 
 ## Request lifecycle
 
-`main.ts` (CORS, trust proxy, Swagger `/api`) → `app.module.ts` wires the globals:
+`main.ts` (CORS, trust proxy from `TRUST_PROXY` via `common/trust-proxy.ts`, Swagger `/api`) → `app.module.ts` wires the globals:
 
 0. `common/security-headers.ts` (middleware, applied in `AppModule.configure`): nosniff, no framing, HSTS; drops `X-Powered-By`.
 1. `common/auth.guard.ts`: verifies the Firebase ID token, sets the `AuthUser`. Skipped by `@Public()`.

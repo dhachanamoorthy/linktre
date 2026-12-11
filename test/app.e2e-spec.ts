@@ -7,6 +7,7 @@ import { Test } from '@nestjs/testing';
 import { getAuth } from 'firebase-admin/auth';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
+import { applyTrustProxy } from '../src/common/trust-proxy';
 import { getDb, initFirebaseApp } from '../src/firebase/firebase.app';
 import { migrateAuthUsers } from '../src/scripts/migrate-auth-users';
 
@@ -48,6 +49,8 @@ describe('Linkpost API (e2e)', () => {
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
+    // Like main.ts. Tests talk to the app directly, so: no proxy.
+    applyTrustProxy(app, { TRUST_PROXY: '0' });
     await app.init();
     // One browser by default (see browserUa); tests that need other visitors set their own User-Agent.
     http = request.agent(app.getHttpServer()).set('User-Agent', browserUa());
@@ -965,6 +968,27 @@ describe('Linkpost API (e2e)', () => {
       expect(res.body.code).toBe('TOO_MANY_REQUESTS');
       // Same IP, another account: its own budget.
       await http.get('/trees').set(as(ivan)).expect(200);
+    });
+
+    it('ignores client-written X-Forwarded-For entries when counting per IP', async () => {
+      const express = app.getHttpAdapter().getInstance() as { set(key: string, value: unknown): void };
+      // Rotating spoofed entries must never give a fresh rate-limit budget (name check: 60/min).
+      const exhausts = async (forwardedFor: (i: number) => string) => {
+        for (let i = 0; i < 70; i++) {
+          const res = await http.get('/trees/names/spoof-check/available').set('X-Forwarded-For', forwardedFor(i));
+          if (res.status === 429) return true;
+        }
+        return false;
+      };
+      try {
+        // Clients connect directly: the whole header is the client's and is ignored.
+        expect(await exhausts((i) => `198.51.100.${i}`)).toBe(true);
+        // Behind one proxy, which appends the real client IP: only that last entry counts.
+        applyTrustProxy(app, { TRUST_PROXY: '1' });
+        expect(await exhausts((i) => `198.51.100.${i}, 203.0.113.7`)).toBe(true);
+      } finally {
+        express.set('trust proxy', 0);
+      }
     });
 
     it('sends security headers and hides the framework', async () => {

@@ -41,13 +41,13 @@ With `npm run emulators` running, `npm run seed` (`src/scripts/seed-emulators.ts
 
 ## Configuration
 
-Copy `.env.example` to `.env`. Either fill in the service account (`PROJECT_ID`, `PROJECT_CLIENT_EMAIL`, `PROJECT_KEY`) or uncomment the emulator variables. Set `CORS_ORIGINS` to the dashboard and public site origins in production; empty allows every origin. Set `ANALYTICS_SALT` to a long random secret in production (salt of the hashed visitor ids); empty uses a development default. `ANALYTICS_COUNTRY_HEADER` (optional, e.g. `cf-ipcountry`) names the request header the analytics read the visitor's country from; set it only when an edge in front of the API sets and overwrites that header. Unset, every country is `unknown`.
+Copy `.env.example` to `.env`. Either fill in the service account (`PROJECT_ID`, `PROJECT_CLIENT_EMAIL`, `PROJECT_KEY`) or uncomment the emulator variables. Set `CORS_ORIGINS` to the dashboard and public site origins in production; empty allows every origin. Set `ANALYTICS_SALT` to a long random secret in production (salt of the hashed visitor ids); empty uses a development default. `ANALYTICS_COUNTRY_HEADER` (optional, e.g. `cf-ipcountry`) names the request header the analytics read the visitor's country from; set it only when an edge in front of the API sets and overwrites that header. Unset, every country is `unknown`. `TRUST_PROXY` (optional, default 1) is the number of proxies in front of the API that append to `X-Forwarded-For`: 1 on plain Cloud Run or Render, 2 with a CDN or load balancer in front of that, 0 with no proxy. Too high lets clients choose their own IP and dodge per-IP rate limits; too low makes every visitor share the proxy's IP. How to check it: "Check the client IP" in [docs/deploy-cloud-run.md](docs/deploy-cloud-run.md).
 
 ## Layout
 
 ```
 src/
-  main.ts                  CORS, trust proxy, Swagger at /api, listen
+  main.ts                  CORS, trust proxy (TRUST_PROXY), Swagger at /api, listen
   app.module.ts            global AuthGuard, ValidationPipe, ResponseInterceptor, AllExceptionsFilter, throttler
   firebase/                Admin SDK init (firebase.app.ts), injection tokens and collection names
   common/                  auth guard, @Public/@CurrentUser/@ResponseMessage, envelope, error filter, coded(), time helpers
@@ -117,10 +117,9 @@ Google Cloud Run (recommended, short wake-up): `Dockerfile` plus [docs/deploy-cl
 
 ## Known limitations
 
-- Rate limiting is in memory, per instance. Per-IP limits rely on `trust proxy` 1 (main.ts), right for Cloud Run and Render (one proxy); on a host with no proxy or several, `X-Forwarded-For` could be spoofed.
+- Rate limiting is in memory, per instance. Per-IP limits are only as good as `TRUST_PROXY`: it must match the real number of proxies (see Configuration).
 - Emulator mode (`FIRESTORE_EMULATOR_HOST` / `FIREBASE_AUTH_EMULATOR_HOST`) is refused when `NODE_ENV=production` or on Cloud Run (`K_SERVICE`): the Auth emulator trusts unsigned tokens. Running the Docker image against emulators needs `NODE_ENV` overridden.
 - Views and clicks are de-duplicated per visitor (IP + user agent) for 30 minutes and per UTC day for unique visitors, so people sharing an IP and browser version count once, and a visit across UTC midnight counts twice. Bot filtering is by user agent only.
 - Countries are `unknown` unless `ANALYTICS_COUNTRY_HEADER` is set; Cloud Run itself sets no country header, so that needs a CDN or load balancer that adds one (and overwrites it, since clients can send any header).
-- `trust proxy` is 1 hop (Cloud Run's front end). Behind another proxy such as Cloudflare, `req.ip` becomes the proxy's IP, so visitors behind the same edge node merge in the de-duplication and the rate limiter. Follow-up: make the hop count (or Cloudflare's `CF-Connecting-IP`) configurable.
 - Swagger UI (`/api`) and the OpenAPI JSON (`/api-json`) are public in every environment, on purpose: they describe the routes, not data, and every route still enforces its own auth.
 - Reordering while another tab adds a link can leave two links with the same position (the order is still stable).

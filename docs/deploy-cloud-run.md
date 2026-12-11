@@ -69,8 +69,10 @@ Notes:
 - Countries in the analytics stay `unknown` on plain Cloud Run, which adds no country header. If a CDN or
   load balancer in front sets one (and overwrites what clients send), name it with
   `--update-env-vars ANALYTICS_COUNTRY_HEADER=cf-ipcountry` (or your header). Behind such a proxy,
-  note that `trust proxy` is one hop, so the client IP the API sees may be the proxy's (see AGENTS.md
-  Known limitations).
+  also set `TRUST_PROXY=2` (see below).
+- `TRUST_PROXY` (default 1) is how many proxies append to `X-Forwarded-For`: 1 for plain Cloud Run,
+  2 with a CDN or load balancer in front of it. Check it after any change in front of the service, with
+  "Check the client IP" below.
 - The command prints the service URL (`https://linkpost-api-<hash>-<region>.a.run.app`).
 
 Check it:
@@ -80,6 +82,24 @@ curl https://<service-url>/health
 curl https://<service-url>/public/trees/nobody     # 404 TREE_NOT_FOUND
 curl https://<service-url>/trees                   # 401 TOKEN_MISSING
 ```
+
+### Check the client IP
+
+Per-IP rate limits only work when `TRUST_PROXY` matches the proxies in front of the API. Send 35 view
+requests for a page that does not exist (nothing is written), each claiming a different IP:
+
+```bash
+for i in $(seq 1 35); do
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST -H "X-Forwarded-For: 198.51.100.$i" \
+    https://<service-url>/public/trees/no-such-page-check/view
+done | sort | uniq -c
+```
+
+- About 30 `404` then `429`: correct. The made-up IPs were ignored and the 30/min limit applied.
+- 35 `404`, no `429`: `TRUST_PROXY` is too high and clients can pick their IP. Lower it. (Several
+  instances share the requests between them, so repeat once before concluding.)
+- Too low cannot be seen from outside: everyone shares one IP, so real visitors start getting 429
+  together. If that happens behind a CDN or load balancer, raise it.
 
 ## 5. Point the frontends at it
 

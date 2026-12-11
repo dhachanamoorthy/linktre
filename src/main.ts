@@ -3,6 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
+import { applyTrustProxy } from './common/trust-proxy';
 
 /** CORS_ORIGINS: comma-separated list. Unset allows any origin (local development only). */
 function corsOrigins(raw: string | undefined): string[] | boolean {
@@ -15,8 +16,8 @@ function corsOrigins(raw: string | undefined): string[] | boolean {
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
-  // Behind a proxy (Heroku, Render…): use the client IP for rate limiting.
-  app.set('trust proxy', 1);
+  // Client IP for rate limiting and analytics: TRUST_PROXY proxy hops (default 1), see common/trust-proxy.ts.
+  const hops = applyTrustProxy(app);
   app.enableCors({ origin: corsOrigins(process.env.CORS_ORIGINS) });
 
   const config = new DocumentBuilder()
@@ -29,7 +30,7 @@ async function bootstrap() {
 
   const port = Number(process.env.PORT ?? 8000);
   await app.listen(port);
-  Logger.log(`Listening on http://localhost:${port} (Swagger at /api)`, 'Bootstrap');
+  Logger.log(`Listening on http://localhost:${port} (Swagger at /api, trusting ${hops} proxy hop(s))`, 'Bootstrap');
 }
 
 void bootstrap();
