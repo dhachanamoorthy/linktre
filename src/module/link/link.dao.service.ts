@@ -10,13 +10,13 @@ import { coded } from '../../common/errors';
 import { toIso } from '../../common/time';
 import { COLLECTIONS, FIRESTORE, TREE_SUBCOLLECTIONS } from '../../firebase/firebase.constants';
 import { MAX_LINKS_PER_TREE } from '../tree/tree.constants';
-import type { TreeDoc } from '../tree/tree.types';
 import { Link, LinkDoc, LinkPatch } from './link.types';
 
 const linkNotFound = () => new NotFoundException(coded('LINK_NOT_FOUND', 'Link not found'));
 
 /** ISO string (validated by the DTO) to a Timestamp; null stays null. */
-const toTimestamp = (iso: string | null): Timestamp | null => (iso ? Timestamp.fromDate(new Date(iso)) : null);
+const toTimestamp = (iso: string | null): Timestamp | null =>
+  iso ? Timestamp.fromDate(new Date(iso)) : null;
 
 /** Firestore access for `trees/{treeId}/links`. Callers check tree ownership first. */
 @Injectable()
@@ -35,8 +35,10 @@ export class LinkDaoService {
     const d = snap.data() as LinkDoc;
     return {
       id: snap.id,
-      title: d.title,
-      url: d.url,
+      type: d.type ?? 'link',
+      title: d.title ?? '',
+      url: d.url ?? '',
+      featured: d.featured ?? false,
       enabled: d.enabled ?? true,
       position: d.position ?? 0,
       clicks: d.clicks ?? 0,
@@ -58,10 +60,13 @@ export class LinkDaoService {
     return snap.exists ? LinkDaoService.toLink(snap) : null;
   }
 
-  /** Appends the link after the current last one and bumps the tree's linkCount. */
+  /**
+   * Appends the link after the current last one. The 100 cap counts every row (headers and
+   * dividers too); the tree's `linkCount` counts plain links only.
+   */
   async create(
     treeId: string,
-    input: Pick<Link, 'title' | 'url' | 'enabled' | 'startsAt' | 'endsAt'>,
+    input: Pick<Link, 'type' | 'title' | 'url' | 'featured' | 'enabled' | 'startsAt' | 'endsAt'>,
   ): Promise<Link> {
     const treeRef = this.treeRef(treeId);
     const linkRef = this.links(treeId).doc();
@@ -69,9 +74,13 @@ export class LinkDaoService {
     await this.db.runTransaction(async (tx) => {
       const tree = await tx.get(treeRef);
       if (!tree.exists) throw new NotFoundException(coded('TREE_NOT_FOUND', 'Page not found'));
-      if (((tree.data() as TreeDoc).linkCount ?? 0) >= MAX_LINKS_PER_TREE) {
+      const rows = await tx.get(this.links(treeId).count());
+      if (rows.data().count >= MAX_LINKS_PER_TREE) {
         throw new BadRequestException(
-          coded('LINK_LIMIT_REACHED', `A page can have at most ${MAX_LINKS_PER_TREE} links`),
+          coded(
+            'LINK_LIMIT_REACHED',
+            `A page can have at most ${MAX_LINKS_PER_TREE} links, headers and dividers`,
+          ),
         );
       }
       const last = await tx.get(this.links(treeId).orderBy('position', 'desc').limit(1));
@@ -87,7 +96,10 @@ export class LinkDaoService {
         createdAt: now,
         updatedAt: now,
       } satisfies LinkDoc);
-      tx.update(treeRef, { linkCount: FieldValue.increment(1), updatedAt: now });
+      tx.update(treeRef, {
+        ...(input.type === 'link' ? { linkCount: FieldValue.increment(1) } : {}),
+        updatedAt: now,
+      });
     });
 
     return LinkDaoService.toLink(await linkRef.get());
@@ -116,8 +128,9 @@ export class LinkDaoService {
       const snap = await tx.get(ref);
       if (!snap.exists) throw linkNotFound();
       tx.delete(ref);
+      const isPlainLink = ((snap.data() as LinkDoc).type ?? 'link') === 'link';
       tx.update(treeRef, {
-        linkCount: FieldValue.increment(-1),
+        ...(isPlainLink ? { linkCount: FieldValue.increment(-1) } : {}),
         updatedAt: FieldValue.serverTimestamp(),
       });
     });

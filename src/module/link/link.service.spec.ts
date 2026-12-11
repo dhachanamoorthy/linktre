@@ -6,8 +6,10 @@ import { Link } from './link.types';
 
 const link = (id: string, position: number): Link => ({
   id,
+  type: 'link',
   title: id,
   url: `https://example.com/${id}`,
+  featured: false,
   enabled: true,
   position,
   clicks: 0,
@@ -46,8 +48,10 @@ describe('LinkService', () => {
   it('creates links enabled by default', async () => {
     await service.create('alice', 't1', { title: 'Site', url: 'https://example.com' });
     expect(dao.create).toHaveBeenCalledWith('t1', {
+      type: 'link',
       title: 'Site',
       url: 'https://example.com',
+      featured: false,
       enabled: true,
       startsAt: null,
       endsAt: null,
@@ -58,6 +62,61 @@ describe('LinkService', () => {
     await service.update('alice', 't1', 'a', { enabled: false });
     expect(dao.update).toHaveBeenCalledWith('t1', 'a', { enabled: false });
     expect(dao.findById).not.toHaveBeenCalled();
+  });
+
+  describe('types and featured', () => {
+    const invalid = { response: expect.objectContaining({ code: 'LINK_FIELDS_INVALID' }) };
+
+    it('creates headers without a url and dividers without a title', async () => {
+      await service.create('alice', 't1', { type: 'header', title: 'Shop' });
+      expect(dao.create).toHaveBeenLastCalledWith(
+        't1',
+        expect.objectContaining({ type: 'header', title: 'Shop', url: '', featured: false }),
+      );
+      await service.create('alice', 't1', { type: 'divider' });
+      expect(dao.create).toHaveBeenLastCalledWith(
+        't1',
+        expect.objectContaining({ type: 'divider', title: '', url: '', featured: false }),
+      );
+    });
+
+    it('creates a featured link', async () => {
+      await service.create('alice', 't1', { title: 'Big', url: 'https://example.com', featured: true });
+      expect(dao.create).toHaveBeenCalledWith('t1', expect.objectContaining({ type: 'link', featured: true }));
+    });
+
+    it.each([
+      [{ type: 'header' as const, title: 'H', url: 'https://example.com' }],
+      [{ type: 'header' as const, title: 'H', featured: true }],
+      [{ type: 'divider' as const, title: 'D' }],
+      [{ type: 'divider' as const, url: 'https://example.com' }],
+    ])('rejects fields the type cannot have on create: %j', async (dto) => {
+      await expect(service.create('alice', 't1', dto)).rejects.toMatchObject(invalid);
+      expect(dao.create).not.toHaveBeenCalled();
+    });
+
+    it('checks title, url and featured against the stored type on update', async () => {
+      dao.findById.mockResolvedValue({ ...link('h', 0), type: 'header', url: '' });
+      await service.update('alice', 't1', 'h', { title: 'New heading' });
+      expect(dao.update).toHaveBeenCalledWith('t1', 'h', { title: 'New heading' });
+      await expect(service.update('alice', 't1', 'h', { url: 'https://example.com' })).rejects.toMatchObject(invalid);
+      await expect(service.update('alice', 't1', 'h', { featured: true })).rejects.toMatchObject(invalid);
+
+      dao.findById.mockResolvedValue({ ...link('d', 0), type: 'divider', title: '', url: '' });
+      await expect(service.update('alice', 't1', 'd', { title: 'x' })).rejects.toMatchObject(invalid);
+      expect(dao.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads the stored link once for a type check plus a partial schedule', async () => {
+      await service.update('alice', 't1', 'a', { featured: true, endsAt: '2030-01-01T00:00:00.000Z' });
+      expect(dao.findById).toHaveBeenCalledTimes(1);
+      expect(dao.update).toHaveBeenCalledWith('t1', 'a', { featured: true, endsAt: '2030-01-01T00:00:00.000Z' });
+    });
+
+    it('does not read the stored link to unfeature or toggle', async () => {
+      await service.update('alice', 't1', 'a', { featured: false, enabled: false });
+      expect(dao.findById).not.toHaveBeenCalled();
+    });
   });
 
   describe('schedule', () => {

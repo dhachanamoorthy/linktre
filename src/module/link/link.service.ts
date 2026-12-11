@@ -4,7 +4,23 @@ import { TreeService } from '../tree/tree.service';
 import { LinkDaoService } from './link.dao.service';
 import { CreateLinkDto, UpdateLinkDto } from './link.dto';
 import { assertValidSchedule } from './link.schedule';
-import { Link, LinkPatch } from './link.types';
+import { Link, LinkPatch, LinkType } from './link.types';
+
+/**
+ * Headers have a title but no url; dividers have neither. Only plain links can be featured.
+ * Throws LINK_FIELDS_INVALID for a field the type cannot have.
+ */
+function assertFieldsFitType(type: LinkType, fields: Pick<LinkPatch, 'title' | 'url' | 'featured'>): void {
+  if (type === 'link') return;
+  const extra = [
+    fields.url !== undefined && 'url',
+    type === 'divider' && fields.title !== undefined && 'title',
+    fields.featured === true && 'featured',
+  ].filter(Boolean);
+  if (extra.length > 0) {
+    throw new BadRequestException(coded('LINK_FIELDS_INVALID', `A ${type} cannot have: ${extra.join(', ')}`));
+  }
+}
 
 /** Link operations. Every method first checks that `uid` owns the tree. */
 @Injectable()
@@ -21,12 +37,17 @@ export class LinkService {
 
   async create(uid: string, treeId: string, dto: CreateLinkDto): Promise<Link> {
     await this.trees.getOwned(uid, treeId);
+    const type = dto.type ?? 'link';
+    assertFieldsFitType(type, dto);
     const startsAt = dto.startsAt ?? null;
     const endsAt = dto.endsAt ?? null;
     assertValidSchedule(startsAt, endsAt);
     return this.dao.create(treeId, {
-      title: dto.title,
-      url: dto.url,
+      type,
+      // The DTO requires a title (except for dividers) and a url for links.
+      title: dto.title ?? '',
+      url: dto.url ?? '',
+      featured: dto.featured ?? false,
       enabled: dto.enabled ?? true,
       startsAt,
       endsAt,
@@ -38,25 +59,33 @@ export class LinkService {
     const patch: LinkPatch = {};
     if (dto.title !== undefined) patch.title = dto.title;
     if (dto.url !== undefined) patch.url = dto.url;
+    if (dto.featured !== undefined) patch.featured = dto.featured;
     if (dto.enabled !== undefined) patch.enabled = dto.enabled;
     if (dto.startsAt !== undefined) patch.startsAt = dto.startsAt;
     if (dto.endsAt !== undefined) patch.endsAt = dto.endsAt;
-    if (patch.startsAt || patch.endsAt) await this.assertScheduleAfterPatch(treeId, linkId, patch);
+    await this.assertPatchFitsStored(treeId, linkId, patch);
     return this.dao.update(treeId, linkId, patch);
   }
 
   /**
-   * Validates the schedule the link will have once `patch` is applied. Reads the stored link only when
-   * the patch sets one time and leaves the other as it is. A missing link is left to `dao.update` (404).
+   * Validates the link as it will be once `patch` is applied: its fields fit its type, and its schedule
+   * has end > start. Reads the stored link (once) only when the patch touches a type-dependent field or
+   * sets one time and leaves the other as it is. A missing link is left to `dao.update` (404).
    */
-  private async assertScheduleAfterPatch(treeId: string, linkId: string, patch: LinkPatch) {
+  private async assertPatchFitsStored(treeId: string, linkId: string, patch: LinkPatch) {
     let { startsAt, endsAt } = patch;
-    if (startsAt === undefined || endsAt === undefined) {
-      const stored = await this.dao.findById(treeId, linkId);
+    const checksType = patch.title !== undefined || patch.url !== undefined || patch.featured === true;
+    const checksSchedule = Boolean(startsAt || endsAt);
+    if (!checksType && !checksSchedule) return;
+
+    const needsStored = checksType || startsAt === undefined || endsAt === undefined;
+    const stored = needsStored ? await this.dao.findById(treeId, linkId) : null;
+    if (stored) assertFieldsFitType(stored.type, patch);
+    if (checksSchedule) {
       if (startsAt === undefined) startsAt = stored?.startsAt ?? null;
       if (endsAt === undefined) endsAt = stored?.endsAt ?? null;
+      assertValidSchedule(startsAt, endsAt);
     }
-    assertValidSchedule(startsAt, endsAt);
   }
 
   async delete(uid: string, treeId: string, linkId: string): Promise<void> {

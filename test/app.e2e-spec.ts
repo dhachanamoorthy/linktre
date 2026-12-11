@@ -139,7 +139,11 @@ describe('Linkpost API (e2e)', () => {
         ['Two', 'https://two.example.com'],
         ['Three', 'https://three.example.com'],
       ]) {
-        const res = await http.post(`/trees/${treeId}/links`).set(as(alice)).send({ title, url }).expect(201);
+        const res = await http
+          .post(`/trees/${treeId}/links`)
+          .set(as(alice))
+          .send({ title, url })
+          .expect(201);
         linkIds.push(res.body.data.id);
       }
       await http
@@ -167,7 +171,11 @@ describe('Linkpost API (e2e)', () => {
         .send({ ids: [three, one] })
         .expect(400);
 
-      await http.patch(`/trees/${treeId}/links/${one}`).set(as(alice)).send({ enabled: false }).expect(200);
+      await http
+        .patch(`/trees/${treeId}/links/${one}`)
+        .set(as(alice))
+        .send({ enabled: false })
+        .expect(200);
     });
 
     it('saves profile and theme', async () => {
@@ -178,7 +186,12 @@ describe('Linkpost API (e2e)', () => {
           title: 'Alice Links',
           bio: 'Hello',
           socials: { github: 'https://github.com/alice', x: '' },
-          theme: { preset: 'midnight', buttonStyle: 'pill', fontFamily: 'serif', accent: '#ff8800' },
+          theme: {
+            preset: 'midnight',
+            buttonStyle: 'pill',
+            fontFamily: 'serif',
+            accent: '#ff8800',
+          },
         })
         .expect(200);
       expect(res.body.data).toMatchObject({
@@ -203,28 +216,47 @@ describe('Linkpost API (e2e)', () => {
 
     it('lists indexable pages in the sitemap and honours the opt-out', async () => {
       const names = async () =>
-        ((await http.get('/public/sitemap').expect(200)).body.data.pages as { name: string; updatedAt: string }[]).map(
-          (p) => p.name,
-        );
+        (
+          (await http.get('/public/sitemap').expect(200)).body.data.pages as {
+            name: string;
+            updatedAt: string;
+          }[]
+        ).map((p) => p.name);
       expect(await names()).toContain('alice');
       const page = await http.get('/public/trees/alice').expect(200);
       expect(page.body.data.tree).toMatchObject({ hideFromSearch: false });
       expect(page.body.data.tree.updatedAt).toEqual(expect.any(String));
 
-      const hidden = await http.patch(`/trees/${treeId}`).set(as(alice)).send({ hideFromSearch: true }).expect(200);
+      const hidden = await http
+        .patch(`/trees/${treeId}`)
+        .set(as(alice))
+        .send({ hideFromSearch: true })
+        .expect(200);
       expect(hidden.body.data.hideFromSearch).toBe(true);
       expect(await names()).not.toContain('alice');
       // Hidden from search engines, not from people: the page itself still works.
-      expect((await http.get('/public/trees/alice').expect(200)).body.data.tree.hideFromSearch).toBe(true);
+      expect(
+        (await http.get('/public/trees/alice').expect(200)).body.data.tree.hideFromSearch,
+      ).toBe(true);
 
-      await http.patch(`/trees/${treeId}`).set(as(alice)).send({ hideFromSearch: 'yes' }).expect(400);
+      await http
+        .patch(`/trees/${treeId}`)
+        .set(as(alice))
+        .send({ hideFromSearch: 'yes' })
+        .expect(400);
       await http.patch(`/trees/${treeId}`).set(as(bob)).send({ hideFromSearch: false }).expect(403);
-      await http.patch(`/trees/${treeId}`).set(as(alice)).send({ hideFromSearch: false }).expect(200);
+      await http
+        .patch(`/trees/${treeId}`)
+        .set(as(alice))
+        .send({ hideFromSearch: false })
+        .expect(200);
       expect(await names()).toContain('alice');
     });
 
     it('treats injection-style names as unknown', async () => {
-      const res = await http.get(`/public/trees/${encodeURIComponent("alice' or '1'='1")}`).expect(404);
+      const res = await http
+        .get(`/public/trees/${encodeURIComponent("alice' or '1'='1")}`)
+        .expect(404);
       expect(res.body.code).toBe('TREE_NOT_FOUND');
     });
 
@@ -271,19 +303,29 @@ describe('Linkpost API (e2e)', () => {
     const HOUR = 3_600_000;
     const at = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
     const publicTitles = async () =>
-      ((await http.get('/public/trees/dave-sched').expect(200)).body.data.links as { title: string }[]).map(
-        (l) => l.title,
-      );
+      (
+        (await http.get('/public/trees/dave-sched').expect(200)).body.data.links as {
+          title: string;
+        }[]
+      ).map((l) => l.title);
 
     beforeAll(async () => {
       dave = await signUp('dave@example.com');
-      treeId = (await http.post('/trees').set(as(dave)).send({ name: 'dave-sched' }).expect(201)).body.data.id;
-      await http.post(`/trees/${treeId}/links`).set(as(dave)).send({ title: 'Always', url: 'https://always.example.com' }).expect(201);
+      treeId = (await http.post('/trees').set(as(dave)).send({ name: 'dave-sched' }).expect(201))
+        .body.data.id;
+      await http
+        .post(`/trees/${treeId}/links`)
+        .set(as(dave))
+        .send({ title: 'Always', url: 'https://always.example.com' })
+        .expect(201);
     });
 
     it('requires a token and ownership to set a schedule', async () => {
       const startsAt = at(HOUR);
-      await http.post(`/trees/${treeId}/links`).send({ title: 'x', url: 'https://x.example.com', startsAt }).expect(401);
+      await http
+        .post(`/trees/${treeId}/links`)
+        .send({ title: 'x', url: 'https://x.example.com', startsAt })
+        .expect(401);
       const forbidden = await http
         .post(`/trees/${treeId}/links`)
         .set(as(bob))
@@ -312,7 +354,11 @@ describe('Linkpost API (e2e)', () => {
 
       // 401 and 403 for changing a schedule.
       await http.patch(`/trees/${treeId}/links/${linkId}`).send({ startsAt: null }).expect(401);
-      await http.patch(`/trees/${treeId}/links/${linkId}`).set(as(bob)).send({ startsAt: null }).expect(403);
+      await http
+        .patch(`/trees/${treeId}/links/${linkId}`)
+        .set(as(bob))
+        .send({ startsAt: null })
+        .expect(403);
     });
 
     it('shows it once the start is cleared with null', async () => {
@@ -391,6 +437,221 @@ describe('Linkpost API (e2e)', () => {
     });
   });
 
+  describe('section headers, dividers, featured links and socials', () => {
+    let erin: { uid: string; token: string };
+    let treeId: string;
+    const ids: Record<string, string> = {};
+    const links = (user: { token: string }) => http.post(`/trees/${treeId}/links`).set(as(user));
+
+    beforeAll(async () => {
+      erin = await signUp('erin@example.com');
+      treeId = (await http.post('/trees').set(as(erin)).send({ name: 'erin-types' }).expect(201))
+        .body.data.id;
+    });
+
+    it('requires a token and ownership to add a header', async () => {
+      await http.post(`/trees/${treeId}/links`).send({ type: 'header', title: 'Shop' }).expect(401);
+      const res = await links(bob).send({ type: 'header', title: 'Shop' }).expect(403);
+      expect(res.body.code).toBe('TREE_FORBIDDEN');
+    });
+
+    it('creates headers, dividers and featured links; plain links default to unfeatured', async () => {
+      const header = await links(erin).send({ type: 'header', title: 'Shop' }).expect(201);
+      expect(header.body.data).toMatchObject({
+        type: 'header',
+        title: 'Shop',
+        url: '',
+        featured: false,
+      });
+      ids.header = header.body.data.id;
+
+      const featured = await links(erin)
+        .send({ title: 'Big', url: 'https://big.example.com', featured: true })
+        .expect(201);
+      expect(featured.body.data).toMatchObject({ type: 'link', featured: true });
+      ids.featured = featured.body.data.id;
+
+      const divider = await links(erin).send({ type: 'divider' }).expect(201);
+      expect(divider.body.data).toMatchObject({
+        type: 'divider',
+        title: '',
+        url: '',
+        featured: false,
+      });
+      ids.divider = divider.body.data.id;
+
+      // linkCount counts the featured link only, not the header or divider, on create and delete.
+      const linkCount = async () =>
+        (await http.get(`/trees/${treeId}`).set(as(erin)).expect(200)).body.data.linkCount;
+      expect(await linkCount()).toBe(1);
+      const extra = await links(erin).send({ type: 'header', title: 'Temporary' }).expect(201);
+      expect(await linkCount()).toBe(1);
+      await http.delete(`/trees/${treeId}/links/${extra.body.data.id}`).set(as(erin)).expect(200);
+      expect(await linkCount()).toBe(1);
+
+      const plain = await links(erin)
+        .send({ title: 'Plain', url: 'https://plain.example.com' })
+        .expect(201);
+      expect(plain.body.data).toMatchObject({ type: 'link', featured: false });
+      ids.plain = plain.body.data.id;
+    });
+
+    it('rejects fields a type cannot have, and a link without a url', async () => {
+      for (const body of [
+        { type: 'header', title: 'H', url: 'https://x.example.com' },
+        { type: 'header', title: 'H', featured: true },
+        { type: 'divider', title: 'D' },
+      ]) {
+        const res = await links(erin).send(body).expect(400);
+        expect(res.body.code).toBe('LINK_FIELDS_INVALID');
+      }
+      for (const body of [
+        { title: 'No url' },
+        { type: 'header' },
+        { type: 'button', title: 'x' },
+      ]) {
+        const res = await links(erin).send(body).expect(400);
+        expect(res.body.code).toBe('VALIDATION_FAILED');
+      }
+      const patchUrl = await http
+        .patch(`/trees/${treeId}/links/${ids.header}`)
+        .set(as(erin))
+        .send({ url: 'https://x.example.com' })
+        .expect(400);
+      expect(patchUrl.body.code).toBe('LINK_FIELDS_INVALID');
+      // The type is fixed once created.
+      await http
+        .patch(`/trees/${treeId}/links/${ids.header}`)
+        .set(as(erin))
+        .send({ type: 'link' })
+        .expect(400);
+      const list = await http.get(`/trees/${treeId}/links`).set(as(erin)).expect(200);
+      expect(list.body.data).toHaveLength(4);
+    });
+
+    it('edits a header title and toggles featured, owner only', async () => {
+      const renamed = await http
+        .patch(`/trees/${treeId}/links/${ids.header}`)
+        .set(as(erin))
+        .send({ title: 'Shop my setup' })
+        .expect(200);
+      expect(renamed.body.data).toMatchObject({ type: 'header', title: 'Shop my setup', url: '' });
+
+      await http.patch(`/trees/${treeId}/links/${ids.plain}`).send({ featured: true }).expect(401);
+      await http
+        .patch(`/trees/${treeId}/links/${ids.plain}`)
+        .set(as(bob))
+        .send({ featured: true })
+        .expect(403);
+      const on = await http
+        .patch(`/trees/${treeId}/links/${ids.plain}`)
+        .set(as(erin))
+        .send({ featured: true })
+        .expect(200);
+      expect(on.body.data.featured).toBe(true);
+      const off = await http
+        .patch(`/trees/${treeId}/links/${ids.plain}`)
+        .set(as(erin))
+        .send({ featured: false })
+        .expect(200);
+      expect(off.body.data.featured).toBe(false);
+    });
+
+    it('reads links stored before types existed as plain, unfeatured links', async () => {
+      const now = new Date();
+      await getDb(initFirebaseApp())
+        .doc(`trees/${treeId}/links/legacyLink`)
+        .set({
+          title: 'Legacy',
+          url: 'https://legacy.example.com',
+          enabled: true,
+          position: 99,
+          clicks: 0,
+          createdAt: now,
+          updatedAt: now,
+        });
+      const list = await http.get(`/trees/${treeId}/links`).set(as(erin)).expect(200);
+      expect(list.body.data.at(-1)).toMatchObject({
+        id: 'legacyLink',
+        type: 'link',
+        featured: false,
+      });
+      await http.get(`/r/${treeId}/legacyLink`).expect(302);
+      await getDb(initFirebaseApp()).doc(`trees/${treeId}/links/legacyLink`).delete();
+    });
+
+    it('shows every type on the public page; only plain links redirect', async () => {
+      const page = await http.get('/public/trees/erin-types').expect(200);
+      expect(page.body.data.links).toEqual([
+        { id: ids.header, type: 'header', title: 'Shop my setup', url: '', featured: false },
+        {
+          id: ids.featured,
+          type: 'link',
+          title: 'Big',
+          url: 'https://big.example.com',
+          featured: true,
+        },
+        { id: ids.divider, type: 'divider', title: '', url: '', featured: false },
+        {
+          id: ids.plain,
+          type: 'link',
+          title: 'Plain',
+          url: 'https://plain.example.com',
+          featured: false,
+        },
+      ]);
+      for (const id of [ids.header, ids.divider]) {
+        const res = await http.get(`/r/${treeId}/${id}`).expect(404);
+        expect(res.body.code).toBe('LINK_NOT_FOUND');
+      }
+      const ok = await http.get(`/r/${treeId}/${ids.featured}`).expect(302);
+      expect(ok.headers.location).toBe('https://big.example.com');
+    });
+
+    it('reports per-link clicks for the period, without headers and dividers', async () => {
+      await http.post('/public/trees/erin-types/view').expect(202);
+      await http.post('/public/trees/erin-types/view').expect(202);
+      const stats = await http.get(`/trees/${treeId}/analytics?days=7`).set(as(erin)).expect(200);
+      // Two clicks: 'Big' and the deleted legacy link (its daily count stays in the period total).
+      expect(stats.body.data.period).toEqual({ views: 2, clicks: 2 });
+      expect(stats.body.data.links).toEqual([
+        { id: ids.featured, title: 'Big', enabled: true, clicks: 1, periodClicks: 1 },
+        { id: ids.plain, title: 'Plain', enabled: true, clicks: 0, periodClicks: 0 },
+      ]);
+    });
+
+    it('saves the new socials: URLs, a normalised WhatsApp number and an email', async () => {
+      const socials = {
+        threads: 'https://threads.net/@erin',
+        twitch: 'https://twitch.tv/erin',
+        spotify: 'https://open.spotify.com/artist/erin',
+        whatsapp: '+1 (555) 555-0100',
+        email: 'erin@example.com',
+      };
+      await http.patch(`/trees/${treeId}`).send({ socials }).expect(401);
+      await http.patch(`/trees/${treeId}`).set(as(bob)).send({ socials }).expect(403);
+      const res = await http.patch(`/trees/${treeId}`).set(as(erin)).send({ socials }).expect(200);
+      expect(res.body.data.socials).toEqual({ ...socials, whatsapp: '+15555550100' });
+      const page = await http.get('/public/trees/erin-types').expect(200);
+      expect(page.body.data.tree.socials.whatsapp).toBe('+15555550100');
+
+      for (const bad of [
+        { whatsapp: 'https://wa.me/15555550100' },
+        { whatsapp: '12345' },
+        { email: 'mailto:erin@example.com' },
+        { email: 'nope' },
+        { threads: 'threads.net/@erin' },
+      ]) {
+        const r = await http
+          .patch(`/trees/${treeId}`)
+          .set(as(erin))
+          .send({ socials: bad })
+          .expect(400);
+        expect(r.body.code).toBe('VALIDATION_FAILED');
+      }
+    });
+  });
+
   describe('limits and edge cases', () => {
     let carol: { uid: string; token: string };
     let treeId: string;
@@ -404,7 +665,11 @@ describe('Linkpost API (e2e)', () => {
       expect(missing.body.code).toBe('USER_NOT_FOUND');
       await http.patch('/me').set(as(carol)).send({ displayName: 'Carol' }).expect(404);
       await http.post('/me/sync').set(as(carol)).expect(200);
-      await http.patch('/me').set(as(carol)).send({ photoURL: 'https://img.example.com/c.png' }).expect(200);
+      await http
+        .patch('/me')
+        .set(as(carol))
+        .send({ photoURL: 'https://img.example.com/c.png' })
+        .expect(200);
       const cleared = await http.patch('/me').set(as(carol)).send({ photoURL: null }).expect(200);
       expect(cleared.body.data.photoURL).toBeNull();
       await http.patch('/me').set(as(carol)).send({ displayName: '   ' }).expect(400);
@@ -412,7 +677,11 @@ describe('Linkpost API (e2e)', () => {
 
     it('limits a user to 10 trees', async () => {
       for (let i = 0; i < 10; i++) {
-        const res = await http.post('/trees').set(as(carol)).send({ name: `carol-${i}` }).expect(201);
+        const res = await http
+          .post('/trees')
+          .set(as(carol))
+          .send({ name: `carol-${i}` })
+          .expect(201);
         if (i === 0) treeId = res.body.data.id;
       }
       const res = await http.post('/trees').set(as(carol)).send({ name: 'carol-10' }).expect(400);
@@ -435,12 +704,23 @@ describe('Linkpost API (e2e)', () => {
         .send({ title: 'one too many', url: 'https://x.example.com' })
         .expect(400);
       expect(res.body.code).toBe('LINK_LIMIT_REACHED');
+      await http
+        .post(`/trees/${treeId}/links`)
+        .set(as(carol))
+        .send({ type: 'header', title: 'Headers count towards the cap' })
+        .expect(400);
       const links = await http.get(`/trees/${treeId}/links`).set(as(carol)).expect(200);
-      expect(links.body.data.map((l: { position: number }) => l.position)).toEqual([...Array(100).keys()]);
+      expect(links.body.data.map((l: { position: number }) => l.position)).toEqual([
+        ...Array(100).keys(),
+      ]);
     });
 
     it('404s for missing links and trees', async () => {
-      await http.patch(`/trees/${treeId}/links/nope`).set(as(carol)).send({ enabled: false }).expect(404);
+      await http
+        .patch(`/trees/${treeId}/links/nope`)
+        .set(as(carol))
+        .send({ enabled: false })
+        .expect(404);
       await http.delete(`/trees/${treeId}/links/nope`).set(as(carol)).expect(404);
       await http.get('/trees/doesnotexist').set(as(carol)).expect(404);
       await http.get('/trees/doesnotexist/links').set(as(carol)).expect(404);
@@ -458,15 +738,33 @@ describe('Linkpost API (e2e)', () => {
       for (const body of bad) {
         await http.patch(`/trees/${treeId}/links/x`).set(as(carol)).send(body).expect(400);
       }
-      await http.patch(`/trees/${treeId}`).set(as(carol)).send({ bio: 'b'.repeat(301) }).expect(400);
-      await http.patch(`/trees/${treeId}`).set(as(carol)).send({ socials: { myspace: 'https://m.example.com' } }).expect(400);
-      await http.patch(`/trees/${treeId}`).set(as(carol)).send({ theme: { preset: 'ocean' } }).expect(400);
       await http
         .patch(`/trees/${treeId}`)
         .set(as(carol))
-        .send({ theme: { preset: 'ocean', buttonStyle: 'pill', fontFamily: 'mono', accent: 'red' } })
+        .send({ bio: 'b'.repeat(301) })
         .expect(400);
-      await http.put(`/trees/${treeId}/links/order`).set(as(carol)).send({ ids: 'abc' }).expect(400);
+      await http
+        .patch(`/trees/${treeId}`)
+        .set(as(carol))
+        .send({ socials: { myspace: 'https://m.example.com' } })
+        .expect(400);
+      await http
+        .patch(`/trees/${treeId}`)
+        .set(as(carol))
+        .send({ theme: { preset: 'ocean' } })
+        .expect(400);
+      await http
+        .patch(`/trees/${treeId}`)
+        .set(as(carol))
+        .send({
+          theme: { preset: 'ocean', buttonStyle: 'pill', fontFamily: 'mono', accent: 'red' },
+        })
+        .expect(400);
+      await http
+        .put(`/trees/${treeId}/links/order`)
+        .set(as(carol))
+        .send({ ids: 'abc' })
+        .expect(400);
       await http.get(`/trees/${treeId}/analytics?days=abc`).set(as(carol)).expect(400);
     });
 

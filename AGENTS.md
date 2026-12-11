@@ -37,7 +37,7 @@ The emulators need **Java 21+**. The test scripts find one through `JAVA_HOME` o
 
 ## Demo data
 
-With `npm run emulators` running, `npm run seed` (`src/scripts/seed-emulators.ts`, data in `seed-data.ts`) creates two users and four pages with 30 days of analytics: `demo@example.com` owns `demo-creator` (8 links: one hidden, one scheduled for next week, one expired), `demo-shop` (no analytics) and `demo-hidden` (`hideFromSearch`); `other@example.com` owns `other-person`, for trying 403s. Password `password123`; phone sign-in with `+15555550100` / `+15555550101`, code from the emulator UI. Ids are fixed (`seed-demo-creator`, …), so re-running resets that data only. It refuses any non-local emulator host and ignores `PROJECT_ID` from `.env`. When the tree, link or analytics shape changes, update `seed-data.ts`; its spec checks the counters stay consistent.
+With `npm run emulators` running, `npm run seed` (`src/scripts/seed-emulators.ts`, data in `seed-data.ts`) creates two users and four pages with 30 days of analytics: `demo@example.com` owns `demo-creator` (10 rows: a featured link, a section header, a divider, one hidden, one scheduled for next week, one expired; WhatsApp and email socials), `demo-shop` (no analytics) and `demo-hidden` (`hideFromSearch`); `other@example.com` owns `other-person`, for trying 403s. Password `password123`; phone sign-in with `+15555550100` / `+15555550101`, code from the emulator UI. Ids are fixed (`seed-demo-creator`, …), so re-running resets that data only. It refuses any non-local emulator host and ignores `PROJECT_ID` from `.env`. When the tree, link or analytics shape changes, update `seed-data.ts`; its spec checks the counters stay consistent.
 
 ## Configuration
 
@@ -68,12 +68,12 @@ storage.rules              users write images < 2 MB to profile_pic/{uid}/
 ```
 users/{uid}                        displayName, email, phone, photoURL, createdAt, updatedAt, lastLoginAt
 trees/{treeId}                     ownerUid, name, title, bio, avatarUrl, socials{}, theme{}, views, clicks, linkCount, createdAt, updatedAt
-trees/{treeId}/links/{linkId}      title, url, enabled, position, clicks, startsAt?, endsAt?, createdAt, updatedAt
+trees/{treeId}/links/{linkId}      type?, title, url, featured?, enabled, position, clicks, startsAt?, endsAt?, createdAt, updatedAt
 trees/{treeId}/daily/{YYYY-MM-DD}  date, views, totalClicks, clicks{linkId: n}     (UTC days)
 treeNames/{name}                   treeId, ownerUid      (one doc per name: guarantees uniqueness)
 ```
 
-`startsAt`/`endsAt` are Timestamps or null (missing on older links = null); visibility is computed at read time by `isLive` in `module/link/link.schedule.ts`, with no background job.
+`type` is `link`|`header`|`divider` (missing = `link`; headers store url `''`, dividers title and url `''`; only `link` redirects or counts clicks) and `featured` a boolean (missing = false; only links). `socials` values are URLs except `whatsapp` (`+<digits>`) and `email`. `startsAt`/`endsAt` are Timestamps or null (missing on older links = null); visibility is computed at read time by `isLive` in `module/link/link.schedule.ts`, with no background job.
 
 There are no composite indexes: queries are single-field and small results are sorted in memory. Keep it that way or add the index to `firestore.indexes.json`.
 

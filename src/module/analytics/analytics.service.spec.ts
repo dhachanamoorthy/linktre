@@ -6,20 +6,21 @@ import { AnalyticsDaoService, DailyDoc } from './analytics.dao.service';
 import { AnalyticsService } from './analytics.service';
 
 describe('AnalyticsService', () => {
-  it('zero-fills days, sums the period and sorts links by clicks', async () => {
+  it('zero-fills days, sums the period and sorts links by clicks, with clicks in the period', async () => {
     const [d1, , d3] = lastDays(3);
     const trees = { getOwned: jest.fn().mockResolvedValue({ views: 50, clicks: 20 }) };
     const links = {
       list: jest.fn().mockResolvedValue([
-        { id: 'a', title: 'A', enabled: true, clicks: 2 },
-        { id: 'b', title: 'B', enabled: false, clicks: 7 },
+        { id: 'h', type: 'header', title: 'Heading', enabled: true, clicks: 0 },
+        { id: 'a', type: 'link', title: 'A', enabled: true, clicks: 2 },
+        { id: 'b', type: 'link', title: 'B', enabled: false, clicks: 7 },
       ]),
     };
     const dao = {
       dailySince: jest.fn().mockResolvedValue(
         new Map<string, DailyDoc>([
-          [d1, { date: d1, views: 4, totalClicks: 1 }],
-          [d3, { date: d3, views: 2 }],
+          [d1, { date: d1, views: 4, totalClicks: 1, clicks: { a: 1 } }],
+          [d3, { date: d3, views: 2, totalClicks: 2, clicks: { a: 1, b: 1 } }],
         ]),
       ),
     };
@@ -36,11 +37,15 @@ describe('AnalyticsService', () => {
     expect(res.daily.map((d) => [d.views, d.clicks])).toEqual([
       [4, 1],
       [0, 0],
-      [2, 0],
+      [2, 2],
     ]);
-    expect(res.period).toEqual({ views: 6, clicks: 1 });
+    expect(res.period).toEqual({ views: 6, clicks: 3 });
     expect(res.totals).toEqual({ views: 50, clicks: 20 });
-    expect(res.links.map((l) => l.id)).toEqual(['b', 'a']);
+    // Headers and dividers are left out; periodClicks sums the range per link.
+    expect(res.links).toEqual([
+      { id: 'b', title: 'B', enabled: false, clicks: 7, periodClicks: 1 },
+      { id: 'a', title: 'A', enabled: true, clicks: 2, periodClicks: 2 },
+    ]);
   });
 
   it('checks ownership first', async () => {

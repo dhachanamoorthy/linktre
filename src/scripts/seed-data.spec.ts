@@ -30,7 +30,7 @@ describe('seed data', () => {
     (_n, { owner, seed }) => {
       const { tree, links, daily } = buildTree(owner, seed, NOW);
       expect(tree.ownerUid).toBe(owner.uid);
-      expect(tree.linkCount).toBe(links.length);
+      expect(tree.linkCount).toBe(links.filter((l) => l.doc.type === 'link').length);
       expect(links.map((l) => l.doc.position)).toEqual(links.map((_l, i) => i));
       expect(tree.views).toBe(daily.reduce((s, d) => s + (d.views ?? 0), 0));
       expect(tree.clicks).toBe(daily.reduce((s, d) => s + (d.totalClicks ?? 0), 0));
@@ -56,6 +56,12 @@ describe('seed data', () => {
       'Spring sale (expired)',
     ]);
     for (const l of notLive) expect(l.doc.clicks).toBe(0);
+    // A header, a divider and a featured link; only plain links get clicks.
+    expect(built.links.map((l) => l.doc.type).filter((t) => t !== 'link')).toEqual(['header', 'divider']);
+    for (const l of built.links.filter((l) => l.doc.type !== 'link')) {
+      expect(l.doc).toMatchObject({ url: '', featured: false, clicks: 0 });
+    }
+    expect(built.links.filter((l) => l.doc.featured).map((l) => l.doc.title)).toEqual(['Latest video']);
     const shop = trees.find((t) => t.seed.name === 'demo-shop')!;
     expect(buildTree(shop.owner, shop.seed, NOW).daily).toEqual([]);
   });
