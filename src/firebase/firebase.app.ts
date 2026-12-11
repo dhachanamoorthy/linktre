@@ -7,6 +7,13 @@ export function usingEmulators(env: NodeJS.ProcessEnv = process.env): boolean {
 }
 
 /**
+ * True on a production host: NODE_ENV=production (set by the Dockerfile) or Cloud Run (K_SERVICE).
+ */
+export function isProduction(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.NODE_ENV === 'production' || Boolean(env.K_SERVICE);
+}
+
+/**
  * Initialises the Firebase Admin app once per process. Three ways to get credentials:
  * - emulators (FIRESTORE_EMULATOR_HOST / FIREBASE_AUTH_EMULATOR_HOST): none needed;
  * - a service-account key: PROJECT_ID + PROJECT_CLIENT_EMAIL + PROJECT_KEY (Render, Heroku, ...);
@@ -14,6 +21,13 @@ export function usingEmulators(env: NodeJS.ProcessEnv = process.env): boolean {
  *   account is used, so no key exists to leak. Locally, `gcloud auth application-default login`.
  */
 export function initFirebaseApp(env: NodeJS.ProcessEnv = process.env): App {
+  // The Auth emulator accepts unsigned tokens: with its variable set, anyone could sign in as anyone.
+  if (usingEmulators(env) && isProduction(env)) {
+    throw new Error(
+      'FIRESTORE_EMULATOR_HOST / FIREBASE_AUTH_EMULATOR_HOST are set on a production host ' +
+        '(NODE_ENV=production or Cloud Run). Unset them: the Auth emulator trusts unsigned tokens.',
+    );
+  }
   const existing = getApps()[0];
   if (existing) return existing;
 

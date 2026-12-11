@@ -5,11 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { coded } from '../../common/errors';
-import {
-  MAX_TREES_PER_USER,
-  RESERVED_TREE_NAMES,
-  TREE_NAME_PATTERN,
-} from './tree.constants';
+import { RESERVED_TREE_NAMES, TREE_NAME_PATTERN } from './tree.constants';
 import { TreeDaoService } from './tree.dao.service';
 import { CreateTreeDto, UpdateTreeDto } from './tree.dto';
 import { Tree, TreePatch } from './tree.types';
@@ -41,11 +37,7 @@ export class TreeService {
 
   async create(uid: string, dto: CreateTreeDto): Promise<Tree> {
     this.assertNotReserved(dto.name);
-    if ((await this.dao.countByOwner(uid)) >= MAX_TREES_PER_USER) {
-      throw new BadRequestException(
-        coded('TREE_LIMIT_REACHED', `You can have at most ${MAX_TREES_PER_USER} pages`),
-      );
-    }
+    // The page limit is checked inside the create transaction, so parallel requests cannot pass it.
     return this.dao.create(uid, dto.name, dto.title || dto.name);
   }
 

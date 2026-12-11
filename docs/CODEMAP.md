@@ -4,9 +4,11 @@ Read this first to find where a change goes. Conventions are in [AGENTS.md](../A
 
 ## Request lifecycle
 
-`main.ts` (CORS, trust proxy, Swagger `/api`) → `app.module.ts` wires four globals:
+`main.ts` (CORS, trust proxy from `TRUST_PROXY` via `common/trust-proxy.ts`, Swagger `/api`) → `app.module.ts` wires the globals:
 
+0. `common/security-headers.ts` (middleware, applied in `AppModule.configure`): nosniff, no framing, HSTS; drops `X-Powered-By`.
 1. `common/auth.guard.ts`: verifies the Firebase ID token, sets the `AuthUser`. Skipped by `@Public()`.
+   Then `common/user-throttler.guard.ts`: rate limit per route, per user id (signed in) or IP (public).
 2. `ValidationPipe` (whitelist + forbidNonWhitelisted): unknown body fields are a 400.
 3. controller → service → dao.service.
 4. `common/response.interceptor.ts` wraps the result as `{ status, code, msg, data }`; `common/all-exceptions.filter.ts` shapes errors.
@@ -21,7 +23,7 @@ Read this first to find where a change goes. Conventions are in [AGENTS.md](../A
 | `GET /trees/names/:name/available` | public | same | `checkName` | `findIdByName` |
 | `GET/POST /trees/:treeId/links`, `PATCH/DELETE …/:linkId`, `PUT …/links/order` | yes | `module/link/link.controller.ts` | `LinkService.list/create/update/delete/reorder` (schedule check: `link.schedule.ts` `assertValidSchedule`; type rules: `assertFieldsFitType` in `link.service.ts`; embed URLs: `requireEmbed` in `link.embed.ts`) | `link.dao.service.ts` |
 | `GET /trees/:treeId/analytics?days=` | yes | `module/analytics/analytics.controller.ts` | `AnalyticsService.forTree` (breakdowns: `topEntries` in `visit.ts`) | `analytics.dao.service.ts` `dailySince` |
-| `GET /public/trees/:name`, `GET /public/sitemap`, `POST /public/trees/:name/view` (body `RecordViewDto` in `public.dto.ts`), `GET /r/:treeId/:linkId` | public + throttled | `module/public/public.controller.ts` (`@Visitor()` reads IP, user agent, Referer, and the country header named by `ANALYTICS_COUNTRY_HEADER`) | `PublicService.getTree/sitemap/recordView/resolveClick` (bot filter and visitor id: `toVisit` in `analytics/visit.ts`) | tree, link, analytics DAOs (`recordView`/`recordClick` de-duplicate) |
+| `GET /public/trees/:name`, `GET /public/sitemap`, `POST /public/trees/:name/view` (body `RecordViewDto` in `public.dto.ts`), `GET /r/:treeId/:linkId` | public | `module/public/public.controller.ts` (`@Visitor()` reads IP, user agent, Referer, and the country header named by `ANALYTICS_COUNTRY_HEADER`) | `PublicService.getTree/sitemap/recordView/resolveClick` (bot filter and visitor id: `toVisit` in `analytics/visit.ts`) | tree, link, analytics DAOs (`recordView`/`recordClick` de-duplicate) |
 | `GET /`, `GET /health` | public | `module/health/health.controller.ts` | none | none |
 
 ## Where things live
@@ -47,6 +49,7 @@ Read this first to find where a change goes. Conventions are in [AGENTS.md](../A
 ## Shared building blocks (`src/common`, `src/firebase`)
 
 - `decorators.ts`: `@Public()`, `@CurrentUser()` (the only source of a user id), `@ResponseMessage(code, msg)`.
+- `ids.ts`: `isDocId`, `TreeIdPipe`, `LinkIdPipe` (a malformed id in a path is a 404 before Firestore).
 - `errors.ts`: `coded()`. `time.ts`: `toIso`, `dayKey`, `lastDays`.
 - `firebase/firebase.app.ts`: Admin SDK init (service-account env vars, else application default credentials, else emulator). `firebase.constants.ts`: injection tokens and collection names.
 

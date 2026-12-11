@@ -1,5 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { coded } from '../../common/errors';
+import { isDocId } from '../../common/ids';
 import { AnalyticsDaoService } from '../analytics/analytics.dao.service';
 import { analyticsSalt, DEV_SALT, toVisit, VisitRequest } from '../analytics/visit';
 import { LinkDaoService } from '../link/link.dao.service';
@@ -30,8 +31,6 @@ export interface PublicTree {
   links: Pick<Link, 'id' | 'type' | 'title' | 'url' | 'embedUrl' | 'featured'>[];
 }
 
-/** Firestore auto ids are 20 alphanumerics; anything else cannot be a document of ours. */
-const ID_PATTERN = /^[A-Za-z0-9]{1,64}$/;
 
 export const SITEMAP_LIMIT = 50_000;
 
@@ -105,7 +104,7 @@ export class PublicService {
    * Counting failures never block the visitor.
    */
   async resolveClick(treeId: string, linkId: string, req: VisitRequest): Promise<string> {
-    if (!ID_PATTERN.test(treeId) || !ID_PATTERN.test(linkId)) throw linkNotFound();
+    if (!isDocId(treeId) || !isDocId(linkId)) throw linkNotFound();
     const link = await this.links.findById(treeId, linkId);
     // Same rule as the public page: a hidden or out-of-window link is a plain 404. Headers and dividers
     // are not clickable; an embed redirects (its fallback link) to its canonical page URL.

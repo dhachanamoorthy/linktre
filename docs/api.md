@@ -22,6 +22,8 @@ Error (`errors` only for validation failures):
 
 Common error codes: `TREE_NOT_FOUND`, `TREE_FORBIDDEN` (403), `TREE_NAME_TAKEN` (409), `TREE_NAME_RESERVED`, `TREE_LIMIT_REACHED`, `LINK_NOT_FOUND`, `LINK_LIMIT_REACHED` (100 rows per page, headers and dividers included), `LINK_ORDER_MISMATCH`, `INVALID_SCHEDULE` (400, link end not after its start), `LINK_FIELDS_INVALID` (400, a field the link's type cannot have), `EMBED_UNSUPPORTED` (400, an embed URL that is not a YouTube/Spotify/SoundCloud video, track, album or playlist), `USER_NOT_FOUND`, `TOO_MANY_REQUESTS` (429).
 
+A tree or link id in a path that cannot be a document id (anything but letters, digits, `_` and `-`, or the reserved `__name__` form) is the same 404 as a missing one: `TREE_NOT_FOUND` / `LINK_NOT_FOUND`.
+
 Unknown body fields are rejected (400).
 
 ## Types
@@ -87,4 +89,6 @@ Counting (`POST …/view`, `GET /r/…`):
 
 Reading (`GET /trees/:id/analytics`): `period.visitors` adds up the daily unique visitors (someone who comes back on another day counts again). `breakdowns.referrers|devices|countries` are `[{ key, count }]` over the range, most first (ties by key), the 10 biggest plus `other` for the rest; empty when there is no data. Days stored before these fields existed read as 0 visitors and add nothing to the breakdowns.
 
-Public routes are rate-limited per IP (view: 30/min, redirect: 60/min, others 120/min).
+Every route is rate-limited, per route: signed-in routes 120/min per user, public routes per IP (view: 30/min, redirect: 60/min, others 120/min). `/` and `/health` are not limited. Over the limit: 429 `TOO_MANY_REQUESTS`.
+
+Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and `Strict-Transport-Security`; no `X-Powered-By`.

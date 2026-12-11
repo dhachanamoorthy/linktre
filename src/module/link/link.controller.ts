@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Put } from '@nestjs/
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { AuthUser } from '../../common/auth-user';
 import { CurrentUser, ResponseMessage } from '../../common/decorators';
+import { LinkIdPipe, TreeIdPipe } from '../../common/ids';
 import { CreateLinkDto, ReorderLinksDto, UpdateLinkDto } from './link.dto';
 import { LinkService } from './link.service';
 
@@ -14,14 +15,14 @@ export class LinkController {
   @Get()
   @ApiOperation({ summary: 'All links of a tree, by position (including disabled ones)' })
   @ResponseMessage('LINKS_FETCHED', 'Links fetched')
-  list(@CurrentUser() user: AuthUser, @Param('treeId') treeId: string) {
+  list(@CurrentUser() user: AuthUser, @Param('treeId', TreeIdPipe) treeId: string) {
     return this.links.list(user.uid, treeId);
   }
 
   @Post()
   @ApiOperation({ summary: 'Add a link at the end' })
   @ResponseMessage('LINK_CREATED', 'Link created')
-  create(@CurrentUser() user: AuthUser, @Param('treeId') treeId: string, @Body() dto: CreateLinkDto) {
+  create(@CurrentUser() user: AuthUser, @Param('treeId', TreeIdPipe) treeId: string, @Body() dto: CreateLinkDto) {
     return this.links.create(user.uid, treeId, dto);
   }
 
@@ -31,7 +32,7 @@ export class LinkController {
   @ResponseMessage('LINKS_REORDERED', 'Links reordered')
   reorder(
     @CurrentUser() user: AuthUser,
-    @Param('treeId') treeId: string,
+    @Param('treeId', TreeIdPipe) treeId: string,
     @Body() dto: ReorderLinksDto,
   ) {
     return this.links.reorder(user.uid, treeId, dto.ids);
@@ -42,8 +43,8 @@ export class LinkController {
   @ResponseMessage('LINK_UPDATED', 'Link updated')
   update(
     @CurrentUser() user: AuthUser,
-    @Param('treeId') treeId: string,
-    @Param('linkId') linkId: string,
+    @Param('treeId', TreeIdPipe) treeId: string,
+    @Param('linkId', LinkIdPipe) linkId: string,
     @Body() dto: UpdateLinkDto,
   ) {
     return this.links.update(user.uid, treeId, linkId, dto);
@@ -53,8 +54,8 @@ export class LinkController {
   @ResponseMessage('LINK_DELETED', 'Link deleted')
   async delete(
     @CurrentUser() user: AuthUser,
-    @Param('treeId') treeId: string,
-    @Param('linkId') linkId: string,
+    @Param('treeId', TreeIdPipe) treeId: string,
+    @Param('linkId', LinkIdPipe) linkId: string,
   ) {
     await this.links.delete(user.uid, treeId, linkId);
     return { id: linkId };

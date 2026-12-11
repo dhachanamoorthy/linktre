@@ -7,6 +7,7 @@ import { Test } from '@nestjs/testing';
 import { getAuth } from 'firebase-admin/auth';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
+import { applyTrustProxy } from '../src/common/trust-proxy';
 import { getDb, initFirebaseApp } from '../src/firebase/firebase.app';
 import { migrateAuthUsers } from '../src/scripts/migrate-auth-users';
 
@@ -48,6 +49,8 @@ describe('Linkpost API (e2e)', () => {
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
+    // Like main.ts. Tests talk to the app directly, so: no proxy.
+    applyTrustProxy(app, { TRUST_PROXY: '0' });
     await app.init();
     // One browser by default (see browserUa); tests that need other visitors set their own User-Agent.
     http = request.agent(app.getHttpServer()).set('User-Agent', browserUa());
@@ -1019,6 +1022,79 @@ describe('Linkpost API (e2e)', () => {
       expect(status).toBe(429);
       const res = await http.post('/public/trees/carol-0/view').expect(429);
       expect(res.body.code).toBe('TOO_MANY_REQUESTS');
+    });
+  });
+
+  describe('hardening', () => {
+    it('keeps the 10-page limit under parallel creates', async () => {
+      const hana = await signUp('hana@example.com');
+      const statuses = await Promise.all(
+        Array.from({ length: 15 }, (_, i) =>
+          request(app.getHttpServer()).post('/trees').set(as(hana)).send({ name: `hana-${i}` }).then((r) => r.status),
+        ),
+      );
+      const list = await http.get('/trees').set(as(hana)).expect(200);
+      expect(list.body.data.length).toBeLessThanOrEqual(10);
+      expect(statuses.filter((s) => s === 201)).toHaveLength(list.body.data.length);
+    });
+
+    it('404s for ids that cannot exist, before Firestore sees them', async () => {
+      const tree = await http.post('/trees').set(as(bob)).send({ name: 'bob-ids' }).expect(201);
+      const id = tree.body.data.id as string;
+      for (const path of ['/trees/__x__', `/trees/..%2Ftrees%2F${id}`, `/trees/${id}%2Flinks%2Fx`, '/trees/__x__/analytics']) {
+        const res = await http.get(path).set(as(bob)).expect(404);
+        expect(res.body.code).toBe('TREE_NOT_FOUND');
+      }
+      const link = await http.patch(`/trees/${id}/links/__x__`).set(as(bob)).send({ title: 'x' }).expect(404);
+      expect(link.body.code).toBe('LINK_NOT_FOUND');
+      await http.delete(`/trees/${id}/links/a%2Fb`).set(as(bob)).expect(404);
+      await http.get(`/r/${id}/__x__`).expect(404);
+    });
+
+    it('rate-limits signed-in routes per user, not per IP', async () => {
+      const frank = await signUp('frank@example.com');
+      const ivan = await signUp('ivan@example.com');
+      let status = 0;
+      for (let i = 0; i < 130 && status !== 429; i++) {
+        status = (await http.get('/trees').set(as(frank))).status;
+      }
+      expect(status).toBe(429);
+      const res = await http.get('/trees').set(as(frank)).expect(429);
+      expect(res.body.code).toBe('TOO_MANY_REQUESTS');
+      // Same IP, another account: its own budget.
+      await http.get('/trees').set(as(ivan)).expect(200);
+    });
+
+    it('ignores client-written X-Forwarded-For entries when counting per IP', async () => {
+      const express = app.getHttpAdapter().getInstance() as { set(key: string, value: unknown): void };
+      // Rotating spoofed entries must never give a fresh rate-limit budget (name check: 60/min).
+      const exhausts = async (forwardedFor: (i: number) => string) => {
+        for (let i = 0; i < 70; i++) {
+          const res = await http.get('/trees/names/spoof-check/available').set('X-Forwarded-For', forwardedFor(i));
+          if (res.status === 429) return true;
+        }
+        return false;
+      };
+      try {
+        // Clients connect directly: the whole header is the client's and is ignored.
+        expect(await exhausts((i) => `198.51.100.${i}`)).toBe(true);
+        // Behind one proxy, which appends the real client IP: only that last entry counts.
+        applyTrustProxy(app, { TRUST_PROXY: '1' });
+        expect(await exhausts((i) => `198.51.100.${i}, 203.0.113.7`)).toBe(true);
+      } finally {
+        express.set('trust proxy', 0);
+      }
+    });
+
+    it('sends security headers and hides the framework', async () => {
+      for (const path of ['/health', '/no-such-route', '/trees']) {
+        const res = await http.get(path);
+        expect(res.headers['x-powered-by']).toBeUndefined();
+        expect(res.headers['x-content-type-options']).toBe('nosniff');
+        expect(res.headers['x-frame-options']).toBe('DENY');
+        expect(res.headers['content-security-policy']).toBe("frame-ancestors 'none'");
+        expect(res.headers['strict-transport-security']).toContain('max-age=');
+      }
     });
   });
 
