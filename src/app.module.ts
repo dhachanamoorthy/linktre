@@ -6,6 +6,7 @@ import { AllExceptionsFilter } from './common/all-exceptions.filter';
 import { AuthGuard } from './common/auth.guard';
 import { ResponseInterceptor } from './common/response.interceptor';
 import { FirebaseModule } from './firebase/firebase.module';
+import { AccountModule } from './module/account/account.module';
 import { AnalyticsModule } from './module/analytics/analytics.module';
 import { HealthController } from './module/health/health.controller';
 import { LinkModule } from './module/link/link.module';
@@ -24,6 +25,7 @@ import { UserModule } from './module/user/user.module';
     }),
     FirebaseModule,
     UserModule,
+    AccountModule,
     TreeModule,
     LinkModule,
     AnalyticsModule,

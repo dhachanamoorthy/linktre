@@ -49,6 +49,8 @@ Dates are ISO strings. Tree names: 3-30 of `a-z 0-9 _ -`, lowercased by the API,
 | `POST /me/sync` | | `User`. Creates the profile on first call; refreshes email, phone, lastLoginAt; keeps edited name/photo. Call after every sign-in. |
 | `GET /me` | | `User` (404 if never synced) |
 | `PATCH /me` | `{ displayName?, photoURL?: url\|null }` | `User` |
+| `GET /me/export` | | `{ exportedAt, profile: User\|null, pages: (Tree & { links: Link[], dailyAnalytics[] })[] }`. `dailyAnalytics` are the stored UTC day buckets. 5/min. |
+| `DELETE /me` | | `{ uid }`. Deletes images, pages (freeing their names), profile and the Auth user, and ends every session. 403 `REAUTH_REQUIRED` if the sign-in is over 5 minutes old; 503 `ACCOUNT_DELETION_UNAVAILABLE` if the server has no `STORAGE_BUCKET`. After a failure, sign in again and retry. 5/min. |
 | `GET /trees` | | `Tree[]`, newest first |
 | `POST /trees` → 201 | `{ name, title? }` | `Tree` (title defaults to name) |
 | `GET /trees/names/:name/available` *public* | | `{ name, available: true }` or `{ name, available: false, reason: 'invalid'\|'reserved'\|'taken' }` |

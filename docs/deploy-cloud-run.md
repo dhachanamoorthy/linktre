@@ -38,8 +38,10 @@ SA=linkpost-api@PROJECT.iam.gserviceaccount.com
 
 # Read and write Firestore
 gcloud projects add-iam-policy-binding PROJECT --member "serviceAccount:$SA" --role roles/datastore.user
-# Verify ID tokens, including the revocation check (verifyIdToken(token, true))
-gcloud projects add-iam-policy-binding PROJECT --member "serviceAccount:$SA" --role roles/firebaseauth.viewer
+# Verify ID tokens, including the revocation check; delete users' accounts (DELETE /me)
+gcloud projects add-iam-policy-binding PROJECT --member "serviceAccount:$SA" --role roles/firebaseauth.admin
+# Delete a user's uploaded images (DELETE /me). BUCKET is the dashboard's VITE_FIREBASE_STORAGE_BUCKET
+gcloud storage buckets add-iam-policy-binding gs://BUCKET --member "serviceAccount:$SA" --role roles/storage.objectAdmin
 ```
 
 ## 4. Deploy
@@ -60,6 +62,10 @@ Notes:
 - `--allow-unauthenticated` is required: the dashboard and public site call the API from browsers.
   The API checks Firebase tokens itself.
 - `--max-instances 3` caps cost, and keeps the in-memory rate limiter meaningful (it is per instance).
+- Account deletion needs the bucket's name, without `gs://`:
+  `gcloud run services update linkpost-api --region REGION --update-env-vars STORAGE_BUCKET=BUCKET`.
+  Without it `DELETE /me` answers 503 and deletes nothing. A service created before this feature also
+  needs the two roles from step 3 that allow deleting.
 - A comma inside `--set-env-vars` separates variables, so for several origins use a different
   delimiter: `--set-env-vars "^@^PROJECT_ID=PROJECT@CORS_ORIGINS=https://a.app,https://b.app"`.
 - Set a secret `ANALYTICS_SALT` (salt of the hashed visitor ids that de-duplicate views and clicks) once:

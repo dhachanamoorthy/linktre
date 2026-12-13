@@ -5,4 +5,6 @@ export interface AuthUser {
   phone: string | null;
   name: string | null;
   picture: string | null;
+  /** When the user last signed in (not when the token was refreshed), in seconds since the epoch. */
+  authTime: number;
 }

@@ -80,4 +80,8 @@ export class UserDaoService {
     }
     return UserDaoService.toUser(await ref.get());
   }
+
+  async delete(uid: string): Promise<void> {
+    await this.ref(uid).delete();
+  }
 }

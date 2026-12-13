@@ -16,6 +16,7 @@ Read this first to find where a change goes. Conventions are in [AGENTS.md](../A
 | Route | Auth | Controller | Service method | DAO |
 |---|---|---|---|---|
 | `POST /me/sync`, `GET /me`, `PATCH /me` | yes | `module/user/user.controller.ts` | (calls DAO directly) | `user.dao.service.ts` `syncFromToken`, `findByUid`, `update` |
+| `GET /me/export`, `DELETE /me` | yes + throttled | `module/account/account.controller.ts` | `AccountService.export`, `delete` (needs a recent sign-in) | user, tree, link, analytics DAOs; Storage images: `user-files.service.ts` |
 | `GET /trees`, `POST /trees` | yes | `module/tree/tree.controller.ts` | `TreeService.listForOwner`, `create` | `TreeDao.findByOwner`, `create` |
 | `GET/PATCH/DELETE /trees/:id` | yes | same | `getOwned`, `update`, `delete` | `findById`, `update`, `delete` |
 | `GET /trees/names/:name/available` | public | same | `checkName` | `findIdByName` |
@@ -36,6 +37,7 @@ Read this first to find where a change goes. Conventions are in [AGENTS.md](../A
 | Add a module | `module/<name>/{module,controller,service,dao.service,dto,types}.ts`, import it in `app.module.ts` |
 | Return a new error code | `throw new XException(coded('CODE', 'Message'))` (`common/errors.ts`) |
 | Count a new event | `analytics.dao.service.ts` (`recordView`/`recordClick` show the transaction pattern with the visitor marker); daily docs are UTC (`common/time.ts`) |
+| Store new data about a user | add it to **both** `export` and `delete` in `module/account/account.service.ts` |
 | Change bot filtering, de-duplication window, device/referrer/country parsing, breakdown caps | `module/analytics/visit.ts` (pure, `visit.spec.ts`); the TTL of the markers is `firestore.indexes.json`; the dashboard shows them in `linktre-app/src/components/AnalyticsPanel.tsx` |
 | Change Firestore access rules | `firestore.rules`, `storage.rules` (deploy separately, see AGENTS.md) |
 | Change the demo data | `src/scripts/seed-data.ts` (pure, unit-tested), `seed-emulators.ts` (writes to the emulators); keep in step with the data model |
