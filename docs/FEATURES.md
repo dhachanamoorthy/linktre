@@ -43,7 +43,6 @@ Candidates for Linkpost (API `linktre` + dashboard/public pages `linktre-app`). 
 |---|---|---|
 | Shared rate limiting (Redis or Firestore) | Known limitation: per instance | `ThrottlerModule` storage |
 | Fix reorder race (duplicate positions) | Known limitation | `LinkDao.reorder` |
-| Account deletion and data export | Privacy compliance | `DELETE /me`: trees, names, Storage images |
 | OpenAPI-generated types for the frontend | Removes hand-copied `types.ts` and constants | Swagger is already served at `/api`; generate to `linktre-app/src/lib/types.ts` |
 | Component tests for the dashboard | Known gap | Vitest + Testing Library |
 | Error monitoring and structured logs | Operate in production | Sentry or Cloud Logging |
@@ -51,6 +50,7 @@ Candidates for Linkpost (API `linktre` + dashboard/public pages `linktre-app`). 
 
 ## Shipped
 
+- Account data export and deletion: `GET /me/export`, `DELETE /me` (`module/account`), "Your data" card on the Profile page.
 - Link scheduling (show from / until): link `startsAt`/`endsAt`, evaluated at read time by `isLive` (`link.schedule.ts`) for the public page and `/r/`; dashboard schedule dialog and status chips.
 - Copy-to-clipboard and "open page" buttons in `ShareDialog`.
 - Section headers and dividers: link `type` (`link`|`header`|`divider`, fixed at creation; missing = `link`). Not clickable (`/r/` 404s), no clicks; "Add header"/"Add divider" in `LinksPanel`; rendered by `PublicPage`.

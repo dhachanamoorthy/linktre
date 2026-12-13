@@ -45,6 +45,7 @@ export class AuthGuard implements CanActivate {
         phone: decoded.phone_number ?? null,
         name: typeof decoded.name === 'string' ? decoded.name : null,
         picture: decoded.picture ?? null,
+        authTime: decoded.auth_time ?? 0,
       };
       return true;
     } catch (err) {

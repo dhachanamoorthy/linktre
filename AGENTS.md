@@ -41,7 +41,7 @@ With `npm run emulators` running, `npm run seed` (`src/scripts/seed-emulators.ts
 
 ## Configuration
 
-Copy `.env.example` to `.env`. Either fill in the service account (`PROJECT_ID`, `PROJECT_CLIENT_EMAIL`, `PROJECT_KEY`) or uncomment the emulator variables. Set `CORS_ORIGINS` to the dashboard and public site origins in production; empty allows every origin. Set `ANALYTICS_SALT` to a long random secret in production (salt of the hashed visitor ids); empty uses a development default. `ANALYTICS_COUNTRY_HEADER` (optional, e.g. `cf-ipcountry`) names the request header the analytics read the visitor's country from; set it only when an edge in front of the API sets and overwrites that header. Unset, every country is `unknown`.
+Copy `.env.example` to `.env`. Either fill in the service account (`PROJECT_ID`, `PROJECT_CLIENT_EMAIL`, `PROJECT_KEY`) or uncomment the emulator variables. Set `CORS_ORIGINS` to the dashboard and public site origins in production; empty allows every origin. Set `ANALYTICS_SALT` to a long random secret in production (salt of the hashed visitor ids); empty uses a development default. `ANALYTICS_COUNTRY_HEADER` (optional, e.g. `cf-ipcountry`) names the request header the analytics read the visitor's country from; set it only when an edge in front of the API sets and overwrites that header. Unset, every country is `unknown`. `STORAGE_BUCKET` is the dashboard's Storage bucket: account deletion removes the user's images from it and is refused while it is unset.
 
 ## Layout
 
@@ -53,6 +53,7 @@ src/
   common/                  auth guard, @Public/@CurrentUser/@ResponseMessage, envelope, error filter, coded(), time helpers
   module/
     user/                  /me: profile synced from the token
+    account/               /me/export and DELETE /me: the user's data out, or gone
     tree/                  /trees: CRUD, name rules, theme constants
     link/                  /trees/:treeId/links: CRUD and reorder
     analytics/             counters and /trees/:treeId/analytics
@@ -80,6 +81,7 @@ There are no composite indexes: queries are single-field and small results are s
 
 ## Conventions
 
+- Anything new that is stored about a user must be added to both `AccountService.export` and `AccountService.delete`.
 - Layers per module: `controller` → `service` (rules, ownership) → `dao.service` (Firestore only). DAO methods return API shapes (`Tree`, `Link`, `User`) with ISO date strings, built by a static `toX(snapshot)`.
 - **Every owner-only operation goes through `TreeService.getOwned(uid, treeId)`**, which throws 404/403. Never take a user id from the URL or body; use `@CurrentUser()`.
 - Routes are authenticated by default. Mark public ones `@Public()` and add `@UseGuards(ThrottlerGuard)`.
@@ -112,7 +114,7 @@ Before calling anything done, run `npm run check:all` (`scripts/check-all.sh`): 
 
 **A push to `master` deploys to production** (Cloud Run) once the tests pass: `.github/workflows/api.yml`, which also tests every PR. Setup and rollback: "Automatic deploys" in [docs/deploy-cloud-run.md](docs/deploy-cloud-run.md).
 
-Google Cloud Run (recommended, short wake-up): `Dockerfile` plus [docs/deploy-cloud-run.md](docs/deploy-cloud-run.md); set only `PROJECT_ID`, `CORS_ORIGINS` and `ANALYTICS_SALT` (plus `ANALYTICS_COUNTRY_HEADER` if a CDN in front sets a country header), since the service's own identity replaces the key (`initFirebaseApp` falls back to application default credentials when `PROJECT_CLIENT_EMAIL` and `PROJECT_KEY` are unset). Render: `render.yaml` is a Blueprint (New → Blueprint in the Render dashboard) that builds and deploys `master` on every push, with `/health` as the health check; it asks for the secrets on creation. Heroku-style hosts: `Procfile` runs `npm run start:prod`; `heroku-postbuild` builds. Required env: `PROJECT_ID`, `PROJECT_CLIENT_EMAIL`, `PROJECT_KEY`, `CORS_ORIGINS`, `ANALYTICS_SALT`, `PORT` (set by the host). Deploy rules with `npx firebase deploy --only firestore:rules,storage --project <id>`, and the analytics markers' TTL policy (`firestore.indexes.json`) with `--only firestore:indexes`.
+Google Cloud Run (recommended, short wake-up): `Dockerfile` plus [docs/deploy-cloud-run.md](docs/deploy-cloud-run.md); set only `PROJECT_ID`, `CORS_ORIGINS`, `ANALYTICS_SALT` and `STORAGE_BUCKET` (plus `ANALYTICS_COUNTRY_HEADER` if a CDN in front sets a country header), since the service's own identity replaces the key (`initFirebaseApp` falls back to application default credentials when `PROJECT_CLIENT_EMAIL` and `PROJECT_KEY` are unset). Render: `render.yaml` is a Blueprint (New → Blueprint in the Render dashboard) that builds and deploys `master` on every push, with `/health` as the health check; it asks for the secrets on creation. Heroku-style hosts: `Procfile` runs `npm run start:prod`; `heroku-postbuild` builds. Required env: `PROJECT_ID`, `PROJECT_CLIENT_EMAIL`, `PROJECT_KEY`, `CORS_ORIGINS`, `ANALYTICS_SALT`, `PORT` (set by the host). Deploy rules with `npx firebase deploy --only firestore:rules,storage --project <id>`, and the analytics markers' TTL policy (`firestore.indexes.json`) with `--only firestore:indexes`.
 
 ## Known limitations
 

@@ -8,6 +8,7 @@ import { getAuth } from 'firebase-admin/auth';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { getDb, initFirebaseApp } from '../src/firebase/firebase.app';
+import { UserFilesService } from '../src/module/account/user-files.service';
 import { migrateAuthUsers } from '../src/scripts/migrate-auth-users';
 
 const AUTH_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST;
@@ -1042,5 +1043,78 @@ describe('Linkpost API (e2e)', () => {
       const again = await migrateAuthUsers(false, quiet);
       expect(again).toMatchObject({ created: 0, claimsCleared: 0 });
     });
+  });
+});
+
+describe('Linkpost API: account export and deletion (e2e)', () => {
+  let app: INestApplication;
+  let http: ReturnType<typeof request>;
+  const as = (user: { token: string }) => ({ Authorization: `Bearer ${user.token}` });
+  /**
+   * Storage is faked here: its Admin SDK cannot run under Jest. The browser e2e suite
+   * (linktre-app, profile.spec.ts) checks that the images really go.
+   */
+  const files = { isConfigured: () => true, deleteAll: jest.fn(() => Promise.resolve()) };
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(UserFilesService)
+      .useValue(files)
+      .compile();
+    app = moduleRef.createNestApplication();
+    await app.init();
+    http = request(app.getHttpServer());
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('needs a token', async () => {
+    await http.get('/me/export').expect(401);
+    await http.delete('/me').expect(401);
+  });
+
+  it("exports and then deletes only the caller's data", async () => {
+    const carol = await signUp('export-carol@example.com');
+    const dave = await signUp('export-dave@example.com');
+    const make = async (user: typeof carol, name: string) => {
+      await http.post('/me/sync').set(as(user)).expect(200);
+      const tree = await http.post('/trees').set(as(user)).send({ name }).expect(201);
+      const id = (tree.body as { data: { id: string } }).data.id;
+      await http.post(`/trees/${id}/links`).set(as(user)).send({ title: 'Blog', url: 'https://blog.test' }).expect(201);
+      return id;
+    };
+    const carolTree = await make(carol, 'export-carol-page');
+    await make(dave, 'export-dave-page');
+
+    const exported = await http.get('/me/export').set(as(carol)).expect(200);
+    expect(exported.body).toMatchObject({
+      code: 'ACCOUNT_EXPORTED',
+      data: {
+        profile: { uid: carol.uid, email: 'export-carol@example.com' },
+        pages: [{ name: 'export-carol-page', links: [{ title: 'Blog' }], dailyAnalytics: [] }],
+      },
+    });
+    expect(JSON.stringify(exported.body)).not.toContain(dave.uid);
+
+    const res = await http.delete('/me').set(as(carol)).expect(200);
+    expect(res.body).toMatchObject({ code: 'ACCOUNT_DELETED', data: { uid: carol.uid } });
+
+    const db = getDb(initFirebaseApp());
+    expect((await db.collection('users').doc(carol.uid).get()).exists).toBe(false);
+    expect((await db.collection('trees').doc(carolTree).get()).exists).toBe(false);
+    expect((await db.collection('trees').doc(carolTree).collection('links').get()).size).toBe(0);
+    expect(files.deleteAll.mock.calls).toEqual([[carol.uid]]);
+    await expect(getAuth(initFirebaseApp()).getUser(carol.uid)).rejects.toMatchObject({
+      code: 'auth/user-not-found',
+    });
+    await http.get('/public/trees/export-carol-page').expect(404);
+    const name = await http.get('/trees/names/export-carol-page/available').expect(200);
+    expect(name.body).toMatchObject({ data: { available: true } });
+    await http.get('/me').set(as(carol)).expect(401);
+
+    await http.get('/public/trees/export-dave-page').expect(200);
+    await http.get('/me').set(as(dave)).expect(200);
   });
 });

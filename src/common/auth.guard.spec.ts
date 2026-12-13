@@ -47,6 +47,7 @@ describe('AuthGuard', () => {
       phone_number: '+15550000000',
       name: 'Ann',
       picture: 'https://p.example.com/a.png',
+      auth_time: 1_700_000_000,
     });
     const { ctx, request } = contextFor({ authorization: 'Bearer tok' });
     await expect(guard.canActivate(ctx)).resolves.toBe(true);
@@ -57,6 +58,7 @@ describe('AuthGuard', () => {
       phone: '+15550000000',
       name: 'Ann',
       picture: 'https://p.example.com/a.png',
+      authTime: 1_700_000_000,
     });
   });
 
@@ -64,7 +66,7 @@ describe('AuthGuard', () => {
     verifyIdToken.mockResolvedValue({ uid: 'u2', name: 42 });
     const { ctx, request } = contextFor({ authorization: 'Bearer tok' });
     await guard.canActivate(ctx);
-    expect(request.user).toEqual({ uid: 'u2', email: null, phone: null, name: null, picture: null });
+    expect(request.user).toEqual({ uid: 'u2', email: null, phone: null, name: null, picture: null, authTime: 0 });
   });
 
   it.each([
